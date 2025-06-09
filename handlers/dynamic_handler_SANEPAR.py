@@ -744,10 +744,15 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
         for tender in detailed_tenders:
             if tender.get('status') == "Processed" and tender.get('zip_archive_path'):
                 # Map our internal structure to the framework's expected format
+                zip_path = tender.get('zip_archive_path', '')
+                # Make path relative to output_dir if it's absolute
+                if zip_path and os.path.isabs(zip_path):
+                    zip_path = os.path.relpath(zip_path, output_dir_abs)
+                
                 standardized_tender = {
                     "tender_id": tender.get('processo_num_id') or tender.get('processo_num_clean', 'unknown'),
                     "title": tender.get('original_objeto', 'Unknown Object'),
-                    "downloaded_zip_path": tender.get('zip_archive_path', ''),
+                    "downloaded_zip_path": zip_path,
                     "source_url": tender.get('source_url', 'https://licitacoes.sanepar.com.br/'),
                 }
                 all_processed_tenders.append(standardized_tender)
@@ -783,9 +788,12 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
             except Exception as e: logger.error(f"Error stopping Playwright: {e}")
         logger.info("Playwright resources cleaned up.")
 
-    # In __main__.py, the handler is expected to return just the list of tenders, not a dict with metadata
-    # The success, company_id, and error messages are added by __main__.py itself
-    return all_processed_tenders
+    return {
+        "success": overall_success,
+        "company_id": company_id,
+        "new_tenders_processed": all_processed_tenders,
+        "error_message": error_message
+    }
 
 def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: Optional[str] = None) -> Dict[str, Any]:
     """
@@ -809,7 +817,8 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
         asyncio.set_event_loop(loop)
     
     try:
-        return loop.run_until_complete(_run_handler_async(company_id, output_dir, keywords, notion_database_id))
+        result = loop.run_until_complete(_run_handler_async(company_id, output_dir, keywords, notion_database_id))
+        return result
     except Exception as e:
         # If something goes wrong, log it and return a standardized error response
         error_msg = f"Error running handler for {company_id}: {str(e)}"
@@ -818,8 +827,12 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
         else:
             print(error_msg, file=sys.stderr)
         
-        # Return an empty list on error, matching the format expected by __main__.py
-        return []
+        return {
+            "success": False,
+            "company_id": company_id,
+            "new_tenders_processed": [],
+            "error_message": error_msg
+        }
 
 
 if __name__ == "__main__":
@@ -833,22 +846,16 @@ if __name__ == "__main__":
     
     args = parser.parse_args()
     
-    processed_tenders = run_handler(
+    # FIXED: Get the full result dictionary from run_handler
+    result = run_handler(
         company_id=args.company_id,
         output_dir=args.output_dir,
         keywords=args.keywords,
         notion_database_id=args.notion_db_id
     )
     
-    # Format the result to match the expected JSON structure in __main__.py
-    result = {
-        "success": len(processed_tenders) > 0,
-        "company_id": args.company_id,
-        "new_tenders_processed": processed_tenders,
-        "error_message": None if processed_tenders else "No tenders found or error occurred"
-    }
+    # FIXED: result is already in the correct format, just print it
+    print(json.dumps(result, indent=2))
     
-    print(json.dumps(result, indent=2)) 
-
-
-    
+    # FIXED: Exit with proper code based on success
+    sys.exit(0 if result["success"] else 1)    

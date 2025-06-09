@@ -655,10 +655,8 @@ async def _run_handler_async(
 def run_handler(
     company_id: str,
     output_dir: str,
-    keywords: List[str] = None,
-    notion_database_id: str = None,
-    timeout: int = 1800,
-    headless: bool = True  # Default to headless for production
+    keywords: List[str],
+    notion_database_id: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Main entry point for the SANEAGO download handler.
@@ -668,13 +666,7 @@ def run_handler(
     
     logger.info(f"=== Starting SANEAGO Handler for Company ID: {company_id} ===")
     logger.info(f"Output directory: {output_dir}")
-    
-    # Use default keywords if none provided
-    if not keywords:
-        keywords = DEFAULT_KEYWORDS
-        logger.info(f"No keywords provided, using defaults: {keywords}")
-    else:
-        logger.info(f"Using provided keywords: {keywords}")
+    logger.info(f"Using provided keywords: {keywords}") # Keywords are now mandatory
     
     # Initialize output structure
     result = {
@@ -700,7 +692,7 @@ def run_handler(
                 keywords=keywords,
                 processed_file_path=processed_file_path,
                 current_logger=logger,
-                headless=headless
+                headless=True  # Headless is now an internal default
             )
         )
         
@@ -730,10 +722,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=f"{HANDLER_NAME} - Fixed Python/Playwright Version")
     parser.add_argument("--company-id", required=True, help="Company ID for logging and context.")
     parser.add_argument("--output-dir", required=True, help="Base directory for all outputs.")
-    parser.add_argument("--timeout", type=int, default=1800, help="Timeout in seconds (default: 1800s / 30min).")
     parser.add_argument("--keywords", nargs="*", help="Keywords for filtering (uses defaults if not provided)")
     parser.add_argument("--notion-db-id", help="Notion Database ID (not used by this handler)")
-    parser.add_argument("--headless", action="store_true", help="Run browser in headless mode (default: visible)")
     
     args = parser.parse_args()
     
@@ -745,9 +735,7 @@ if __name__ == "__main__":
         company_id=args.company_id,
         output_dir=args.output_dir,
         keywords=args.keywords,
-        notion_database_id=args.notion_db_id,
-        timeout=args.timeout,
-        headless=args.headless
+        notion_database_id=args.notion_db_id
     )
     
     # Print JSON result to stdout for orchestration or capture

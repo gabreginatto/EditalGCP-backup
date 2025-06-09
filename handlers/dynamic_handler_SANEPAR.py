@@ -587,10 +587,13 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
                     if not any(keyword.lower() in objeto_text_lower for keyword in keywords):
                         logger.debug(f"Row {i} | Processo ID {processo_num_id} | Objeto '{objeto_text[:70]}...' does not match keywords. Skipping.")
                         should_process_item = False
-                    if should_process_item:
-                        # If item passed keyword filter (or no keywords), proceed with state check and adding to rows_to_process
-                        processo_num_text = await processo_link_locator.text_content() or f"UnknownProcess_{processo_num_id}"
-                        processo_num_clean = clean_filename(processo_num_text.strip())
+                
+                # Only proceed if the item should be processed (passed keyword filter or no keywords provided)
+                if should_process_item:
+                    # Process the item that passed the keyword filter (or if no keywords were provided)
+                    processo_num_text = await processo_link_locator.text_content() or f"UnknownProcess_{processo_num_id}"
+                    processo_num_clean = clean_filename(processo_num_text.strip())
+                    
                     # Use the already extracted objeto_text for cleaning, ensure it's the full description
                     objeto_clean = clean_filename(objeto_text.strip(), max_length=150) # Increased max_length for more context
                     
@@ -780,13 +783,9 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
             except Exception as e: logger.error(f"Error stopping Playwright: {e}")
         logger.info("Playwright resources cleaned up.")
 
-    # Final result structure for the dispatcher in the expected format
-    return {
-        "success": overall_success,
-        "company_id": company_id,
-        "new_tenders_processed": all_processed_tenders,
-        "error_message": error_message
-    }
+    # In __main__.py, the handler is expected to return just the list of tenders, not a dict with metadata
+    # The success, company_id, and error messages are added by __main__.py itself
+    return all_processed_tenders
 
 def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: Optional[str] = None) -> Dict[str, Any]:
     """
@@ -819,12 +818,8 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
         else:
             print(error_msg, file=sys.stderr)
         
-        return {
-            "success": False,
-            "company_id": company_id,
-            "new_tenders_processed": [],
-            "error_message": error_msg
-        }
+        # Return an empty list on error, matching the format expected by __main__.py
+        return []
 
 
 if __name__ == "__main__":
@@ -838,12 +833,20 @@ if __name__ == "__main__":
     
     args = parser.parse_args()
     
-    result = run_handler(
+    processed_tenders = run_handler(
         company_id=args.company_id,
         output_dir=args.output_dir,
         keywords=args.keywords,
         notion_database_id=args.notion_db_id
     )
+    
+    # Format the result to match the expected JSON structure in __main__.py
+    result = {
+        "success": len(processed_tenders) > 0,
+        "company_id": args.company_id,
+        "new_tenders_processed": processed_tenders,
+        "error_message": None if processed_tenders else "No tenders found or error occurred"
+    }
     
     print(json.dumps(result, indent=2)) 
 

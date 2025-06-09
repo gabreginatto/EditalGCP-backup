@@ -1,22 +1,8 @@
 #!/usr/bin/env python3
 """
-COPASA Download Handler for Procurement Download System
+COPASA Download Handler - FIXED VERSION with Working Link Clicking
 
-This specialized handler:
-1. Processes search result URLs from the COPASA procurement portal.
-2. Identifies active procurement processes (Estágio != 'Encerrado').
-3. Navigates to the detail page for each active process.
-4. Clicks the 'Anexos' tab.
-5. Extracts download links for all attachments.
-6. Downloads files using requests with session cookies.
-7. Creates a ZIP archive for each process containing all its attachments.
-8. Manages state to avoid re-downloading already processed items.
-
-Usage via run_handler:
-    result = run_handler(company_id, output_dir, keywords, notion_database_id)
-
-Direct CLI Usage (for testing):
-    python dynamic_handler_copasa.py --url URL --output-dir DIR [--company-id ID] [--timeout SECONDS] [--headless]
+This version integrates the working link-clicking mechanism from the row counter script.
 """
 
 import argparse
@@ -42,6 +28,7 @@ from playwright.async_api import (
     Page,
     TimeoutError as PlaywrightTimeoutError,
     async_playwright,
+    Locator,
 )
 
 # Disable insecure request warnings
@@ -50,7 +37,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Default timeout for browser operations (in seconds)
 DEFAULT_TIMEOUT = 300
-DEFAULT_TARGET_URL = "https://compras.copasa.com.br/sm9/"
+
 # Standardized subdirectory names
 ARCHIVE_SUBDIR_NAME = "archives"
 LOG_SUBDIR_NAME = "logs"
@@ -58,78 +45,66 @@ SCREENSHOTS_SUBDIR_NAME = "screenshots"
 TEMP_SUBDIR_NAME = "temp"
 STATE_FILE_NAME_TEMPLATE = "processed_copasa_{}.json"
 
-# Configure basic logging (will be enhanced in setup_logging)
+# --- COPASA Specific Selectors and Constants ---
+COPASA_TABLE_COMPONENT_SELECTOR = "#__component0---ViewContentSearchList--table"
+COPASA_TABLE_ELEMENT_SELECTOR = f'{COPASA_TABLE_COMPONENT_SELECTOR}-table'
+COPASA_TABLE_BODY_SELECTOR = f'{COPASA_TABLE_ELEMENT_SELECTOR} > tbody'
+COPASA_ROW_SELECTOR_IN_TABLE = f'{COPASA_TABLE_BODY_SELECTOR} > tr[id^="__component0---ViewContentSearchList--table-rows-row"]'
+COPASA_CONTENT_SCROLL_AREA_SELECTOR = f"{COPASA_TABLE_COMPONENT_SELECTOR}-sapUiTableCtrlScr"
+
+COPASA_EXPECTED_HEADERS = [
+    "Tipo", "N° processo", "Objeto", "Processo", "Estágio", "Motivo",
+    "Início da sessão - Data", "Início da sessão - Hora",
+    "Prazo envio da proposta - Data", "Prazo envio da proposta - Hora"
+]
+
+# Scrolling parameters
+COPASA_MAX_SCROLL_ATTEMPTS = 200
+COPASA_MIN_STABLE_ITERATIONS_TO_FINISH = 3
+
+# Configure basic logging
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.DEBUG,  # Enable DEBUG level
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
         logging.StreamHandler(sys.stdout)
     ]
 )
-# Global logger that will be replaced by setup_logging
 logger = logging.getLogger("COPASAHandler")
 
-# --- Helper Functions ---
 def setup_logging(output_dir: str, company_id: str) -> logging.Logger:
-    """
-    Set up logging configuration for the handler.
-    
-    Args:
-        output_dir: Base output directory path
-        company_id: Company identifier for log file naming
-        
-    Returns:
-        Logger object configured for this handler
-    """
-    # Create logs directory
+    """Set up logging configuration for the handler."""
     log_dir = Path(output_dir) / LOG_SUBDIR_NAME
     log_dir.mkdir(parents=True, exist_ok=True)
     
-    # Create log file with timestamp
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    log_file = f"dynamic_handler_copasa_{company_id}_{timestamp}.log"
+    log_file = f"copasa_focused_{company_id}_{timestamp}.log"
     log_path = log_dir / log_file
     
-    # Configure logger
     current_logger = logging.getLogger(f"COPASAHandler_{company_id}")
     current_logger.setLevel(logging.DEBUG)
     
-    # Clear any existing handlers (important for repeated runs)
     if current_logger.handlers:
         current_logger.handlers.clear()
     
-    # Add file handler
     file_handler = logging.FileHandler(log_path, encoding='utf-8')
     file_handler.setLevel(logging.DEBUG)
     
-    # Add console handler
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(logging.INFO)
     
-    # Create formatter and add to handlers
     formatter = logging.Formatter('%(asctime)s - %(levelname)s - [%(name)s:%(lineno)d] - %(message)s')
     file_handler.setFormatter(formatter)
     console_handler.setFormatter(formatter)
     
-    # Add handlers to logger
     current_logger.addHandler(file_handler)
     current_logger.addHandler(console_handler)
     
-    current_logger.info(f"Logging initialized for COPASA handler for company_id: {company_id}")
+    current_logger.info(f"🔧 FIXED Logging initialized for COPASA handler for company_id: {company_id}")
     return current_logger
 
 def setup_output_dirs(base_dir: str, company_id: str) -> Dict[str, Path]:
-    """
-    Ensure all necessary output directories exist relative to the base output directory.
-    
-    Args:
-        base_dir: Base output directory path
-        company_id: Company identifier for directory structure
-    
-    Returns:
-        Dictionary of output directory paths
-    """
-    # Ensure base_dir is a Path object
+    """Ensure all necessary output directories exist."""
     base_dir_path = Path(base_dir)
     
     output_dirs = {
@@ -138,64 +113,58 @@ def setup_output_dirs(base_dir: str, company_id: str) -> Dict[str, Path]:
         'logs': base_dir_path / LOG_SUBDIR_NAME,
         'screenshots': base_dir_path / SCREENSHOTS_SUBDIR_NAME,
         'temp': base_dir_path / TEMP_SUBDIR_NAME,
-        'state': base_dir_path  # For the state file
+        'state': base_dir_path
     }
 
     for key, dir_path in output_dirs.items():
-        # Only create directories, not the state file path itself
         if key != 'state':
             try:
                 dir_path.mkdir(parents=True, exist_ok=True)
                 logger.debug(f"Directory ensured: {dir_path}")
             except OSError as e:
                 logger.error(f"Failed to create directory {dir_path}: {e}")
-                raise  # Reraise if directory creation fails
+                raise
 
     return output_dirs
 
 def clean_filename(filename: str, max_length: int = 100) -> str:
-    """
-    Clean a filename to make it safe for the filesystem.
-    
-    Args:
-        filename: The filename to clean
-        max_length: Maximum length for the filename
-        
-    Returns:
-        A cleaned, filesystem-safe filename
-    """
+    """Clean a filename to make it safe for the filesystem."""
     if not filename:
         return f"unknown_file_{int(time.time())}"
-    # Remove path components just in case
     filename = Path(filename).name
-    # Replace problematic characters
     filename = re.sub(r'[\\/*?:"<>|]', '_', filename)
-    # Replace multiple spaces/underscores with a single underscore
     filename = re.sub(r'[\s_]+', '_', filename)
-    # Remove leading/trailing underscores/spaces
     filename = filename.strip('_ ')
-    # Limit length
     if len(filename) > max_length:
         name, ext = Path(filename).stem, Path(filename).suffix
-        ext = ext[:max_length]  # Ensure extension doesn't exceed max length either
+        ext = ext[:max_length]
         name = name[:max_length - len(ext)]
         filename = name + ext
-    # Handle case where filename becomes empty after cleaning
     if not filename:
         return f"cleaned_empty_{int(time.time())}"
     return filename
 
+def load_processed_state(output_dirs: Dict[str, Path], company_id: str) -> Set[str]:
+    """Load the set of processed process numbers from the state file."""
+    state_file_name = STATE_FILE_NAME_TEMPLATE.format(company_id)
+    state_file_path = output_dirs['state'] / state_file_name
+    try:
+        if state_file_path.exists():
+            with open(state_file_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                processed_list = data.get('processed_copasa_processos', [])
+                processed_set = set(item for item in processed_list if item is not None)
+                logger.info(f"Loaded {len(processed_set)} processed IDs from {state_file_path}")
+                return processed_set
+        else:
+            logger.info(f"State file not found ({state_file_path}). Starting fresh.")
+            return set()
+    except (json.JSONDecodeError, IOError, Exception) as e:
+        logger.error(f"Error loading state file {state_file_path}: {e}. Starting fresh.", exc_info=True)
+        return set()
+
 def create_zip_archive(file_paths: List[str], output_zip_path: Path) -> bool:
-    """
-    Create a ZIP archive containing multiple files.
-    
-    Args:
-        file_paths: List of paths to files to include in the archive
-        output_zip_path: Path where the ZIP file will be created
-        
-    Returns:
-        True if successful, False otherwise
-    """
+    """Create a ZIP archive containing multiple files."""
     if not file_paths:
         logger.warning(f"No files provided to create zip: {output_zip_path}")
         return False
@@ -206,7 +175,6 @@ def create_zip_archive(file_paths: List[str], output_zip_path: Path) -> bool:
             for file_path in file_paths:
                 file_path_obj = Path(file_path)
                 if file_path_obj.exists():
-                    # Add file to zip using just its base name
                     zipf.write(file_path_obj, file_path_obj.name)
                     logger.debug(f"Added {file_path_obj.name} to {output_zip_path.name}")
                 else:
@@ -215,7 +183,6 @@ def create_zip_archive(file_paths: List[str], output_zip_path: Path) -> bool:
         return True
     except Exception as e:
         logger.error(f"Error creating ZIP archive {output_zip_path}: {e}", exc_info=True)
-        # Attempt to remove partially created zip file
         if output_zip_path.exists():
             try:
                 output_zip_path.unlink()
@@ -223,90 +190,30 @@ def create_zip_archive(file_paths: List[str], output_zip_path: Path) -> bool:
                 logger.error(f"Failed to remove partial zip {output_zip_path}: {rm_e}")
         return False
 
-def load_processed_state(output_dirs: Dict[str, Path], company_id: str) -> Set[str]:
-    """
-    Load the set of processed process numbers from the state file.
-    
-    Args:
-        output_dirs: Dictionary of output directories
-        company_id: Company identifier for state file
-        
-    Returns:
-        Set of processed process IDs
-    """
-    state_file_name = STATE_FILE_NAME_TEMPLATE.format(company_id)
-    state_file_path = output_dirs['state'] / state_file_name
-    try:
-        if state_file_path.exists():
-            with open(state_file_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                processed_set = set(data.get('processed_copasa_processos', []))
-                logger.info(f"Loaded {len(processed_set)} processed IDs from {state_file_path}")
-                return processed_set
-        else:
-            logger.info(f"State file not found ({state_file_path}). Starting fresh.")
-            return set()
-    except (json.JSONDecodeError, IOError, Exception) as e:
-        logger.error(f"Error loading state file {state_file_path}: {e}. Starting fresh.", exc_info=True)
-        return set()
-
-def save_processed_state(output_dirs: Dict[str, Path], processed_set: Set[str], company_id: str) -> None:
-    """
-    Save the set of processed process numbers to the state file.
-    
-    Args:
-        output_dirs: Dictionary of output directories
-        processed_set: Set of processed process IDs
-        company_id: Company identifier for state file
-    """
-    state_file_name = STATE_FILE_NAME_TEMPLATE.format(company_id)
-    state_file_path = output_dirs['state'] / state_file_name
-    try:
-        data = {'processed_copasa_processos': sorted(list(processed_set))}
-        with open(state_file_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
-        logger.info(f"Saved {len(processed_set)} processed IDs to {state_file_path}")
-    except (IOError, Exception) as e:
-        logger.error(f"Error saving state file {state_file_path}: {e}", exc_info=True)
-
-async def download_file_requests(
+async def download_file_requests_optimized(
     url: str, 
     target_path: Path, 
     cookies: List[Dict], 
-    referer: str
+    referer: str,
+    session: Optional[requests.Session] = None
 ) -> Tuple[bool, Optional[Path]]:
-    """
-    Download a single file using requests with session context.
-    
-    Args:
-        url: URL to download from
-        target_path: Path where to save the downloaded file
-        cookies: List of cookies to use in the request
-        referer: Referer header value
-        
-    Returns:
-        Tuple of (success: bool, downloaded_path: Optional[Path])
-    """
+    """Optimized download with connection reuse and progress reporting."""
     try:
-        logger.info(f"Attempting download: {url}")
         target_path = Path(target_path)
-        
-        # Ensure parent directory exists
         target_path.parent.mkdir(parents=True, exist_ok=True)
         
-        session = requests.Session()
-        
-        # Add cookies to session
-        for cookie in cookies:
-            if all(k in cookie for k in ['name', 'value', 'domain', 'path']):
-                session.cookies.set(
-                    cookie['name'], 
-                    cookie['value'], 
-                    domain=cookie['domain'], 
-                    path=cookie['path']
-                )
-            else:
-                logger.warning(f"Skipping invalid cookie: {cookie}")
+        # Use provided session or create new one
+        if session is None:
+            session = requests.Session()
+            # Add cookies to session
+            for cookie in cookies:
+                if all(k in cookie for k in ['name', 'value', 'domain', 'path']):
+                    session.cookies.set(
+                        cookie['name'], 
+                        cookie['value'], 
+                        domain=cookie['domain'], 
+                        path=cookie['path']
+                    )
 
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -314,37 +221,47 @@ async def download_file_requests(
             'Referer': referer
         }
 
-        # Make the request
+        # Make the request with connection reuse
         response = session.get(
             url, 
             headers=headers, 
             stream=True, 
-            timeout=60, 
+            timeout=45,  # Reduced timeout
             verify=False
         )
         response.raise_for_status()
 
-        # Handle filename from Content-Disposition if available
+        # Handle filename from Content-Disposition
         if 'Content-Disposition' in response.headers:
             cd = response.headers['Content-Disposition']
             fname_match = re.search(
-                r'filename\*?=(?:(?:UTF-8|utf-8)\'\')?["\']?([^"\';]+)["\']?', 
+                r'filename\*?=(?:UTF-8\'\')?["\']?([^"\';]+)["\']?', 
                 cd, 
                 re.IGNORECASE
             )
             if fname_match:
                 filename = unquote(fname_match.group(1))
                 target_path = target_path.parent / clean_filename(filename)
-                logger.info(f"Using filename from header: {target_path.name}")
 
-        # Stream the response to file
+        # Stream with progress reporting for large files
+        file_size = int(response.headers.get('content-length', 0))
+        if file_size > 1024 * 1024:  # Files > 1MB
+            logger.info(f"Downloading large file ({file_size:,} bytes): {target_path.name}")
+        
+        downloaded = 0
         with target_path.open('wb') as f:
-            for chunk in response.iter_content(chunk_size=8192):
+            for chunk in response.iter_content(chunk_size=32768):  # Larger chunks
                 if chunk:
                     f.write(chunk)
+                    downloaded += len(chunk)
+                    
+                    # Progress for large files
+                    if file_size > 1024 * 1024 and downloaded % (1024 * 1024) == 0:
+                        progress = (downloaded / file_size) * 100 if file_size else 0
+                        logger.debug(f"Progress: {progress:.1f}% ({downloaded:,}/{file_size:,} bytes)")
 
         if target_path.stat().st_size > 0:
-            logger.info(f"Downloaded {target_path.stat().st_size} bytes to {target_path}")
+            logger.info(f"✅ Downloaded {target_path.stat().st_size:,} bytes: {target_path.name}")
             return True, target_path
         else:
             logger.warning(f"Downloaded file is empty: {target_path}")
@@ -358,491 +275,590 @@ async def download_file_requests(
         logger.error(f"Unexpected error downloading {url}: {e}", exc_info=True)
         return False, None
 
-async def process_detail_page(
+async def download_files_concurrent(
+    download_tasks: List[Tuple[str, Path, str]], 
+    cookies: List[Dict], 
+    max_concurrent: int = 3
+) -> List[str]:
+    """Download multiple files concurrently with connection reuse."""
+    downloaded_files = []
+    
+    # Create a shared session for connection reuse
+    session = requests.Session()
+    for cookie in cookies:
+        if all(k in cookie for k in ['name', 'value', 'domain', 'path']):
+            session.cookies.set(
+                cookie['name'], 
+                cookie['value'], 
+                domain=cookie['domain'], 
+                path=cookie['path']
+            )
+    
+    async def download_single(url: str, target_path: Path, referer: str):
+        """Download a single file using shared session."""
+        success, actual_path = await download_file_requests_optimized(
+            url, target_path, cookies, referer, session
+        )
+        if success and actual_path:
+            return str(actual_path)
+        return None
+    
+    # Process downloads in batches to limit concurrency
+    semaphore = asyncio.Semaphore(max_concurrent)
+    
+    async def bounded_download(url: str, target_path: Path, referer: str):
+        async with semaphore:
+            return await download_single(url, target_path, referer)
+    
+    # Create tasks for all downloads
+    tasks = [
+        bounded_download(url, target_path, referer)
+        for url, target_path, referer in download_tasks
+    ]
+    
+    # Execute downloads concurrently
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # Collect successful downloads
+    for result in results:
+        if isinstance(result, str):  # Successful download path
+            downloaded_files.append(result)
+        elif isinstance(result, Exception):
+            logger.error(f"Download failed: {result}")
+    
+    # Close session
+    session.close()
+    
+    return downloaded_files
+
+async def process_anexos_only(
     page: Page, 
     context: BrowserContext, 
-    objeto_clean: str, 
+    objeto_text: str,
     processo_num_clean: str, 
     output_dirs: Dict[str, Path],
-    tender_data: Dict
+    tender_data: Dict,
+    logger_instance: logging.Logger
 ) -> bool:
     """
-    Handles finding and downloading attachments and the Relacao Materiais PDF.
-    
-    Args:
-        page: Playwright page instance
-        context: Playwright browser context
-        objeto_clean: Cleaned object name for the tender
-        processo_num_clean: Cleaned process number for the tender
-        output_dirs: Dictionary of output directories
-        tender_data: Dictionary to populate with tender information
-        
-    Returns:
-        True if processing was successful, False otherwise
+    ANEXOS ONLY PROCESSING - Exclusively handles Anexos tab, ignores all other tabs.
+    Does NOT process: Relacao Materiais, Dados Gerais, or any other content.
     """
-    anexos_processed = False
-    relacao_processed = False
-    relacao_downloaded_this_step = False
-    final_zip_success = False
     temp_process_dir = output_dirs['temp'] / processo_num_clean
     temp_process_dir.mkdir(parents=True, exist_ok=True)
     downloaded_file_paths = []
 
-    # Define selectors
-    anexos_tab_selector = 'div.sapMITBFilter[id$="__filter2"]'
-    relacao_tab_selector = 'div.sapMITBFilter[id*="tabRelMat"]'
-    content_area_selector = 'div[id$="--idIconTabBarMulti-content"]'
-    anexos_link_selector = f'{content_area_selector} div.sapMFlexBox >> a.sapMLnk[href]'
-    anexos_no_data_selector = f'{content_area_selector} span.sapMText:has-text("Nenhum anexo encontrado"), {content_area_selector} div.sapUiTableCtrlEmpty'
+    # Clean the object text for filename usage
+    objeto_clean = clean_filename(objeto_text, max_length=60)
+
+    # ANEXOS-ONLY SELECTORS - Very specific to avoid other tabs
+    anexos_tab_selector = 'div.sapMITBFilter[id$="__filter2"]'  # Only Anexos tab
+    anexos_content_area_selector = 'div[id$="--idIconTabBarMulti-content"]'  # Only when Anexos is active
+    anexos_link_selector = f'{anexos_content_area_selector} div.sapMFlexBox >> a.sapMLnk[href]'  # Only Anexos links
+    anexos_no_data_selector = f'{anexos_content_area_selector} span.sapMText:has-text("Nenhum anexo encontrado"), {anexos_content_area_selector} div.sapUiTableCtrlEmpty'
 
     try:
-        logger.info(f"Processing detail page for {processo_num_clean}")
-        screenshot_path = output_dirs['screenshots'] / f"detail_{processo_num_clean}_1_initial.png"
+        logger_instance.info(f"📎 ANEXOS ONLY: Processing Anexos tab for {processo_num_clean}")
+        logger_instance.info(f"🚫 EXPLICITLY IGNORING: Relacao Materiais, Dados Gerais, and all other tabs")
+        
+        screenshot_path = output_dirs['screenshots'] / f"anexos_only_{processo_num_clean}_initial.png"
         await page.screenshot(path=screenshot_path)
 
-        # ---------------------------------
-        # Step 1: Process 'Anexos' Tab
-        # ---------------------------------
-        logger.info("--- Processing 'Anexos' Tab ---")
-        try:
-            anexos_tab = page.locator(anexos_tab_selector).first
-            await anexos_tab.wait_for(state="visible", timeout=20000)
-            if await anexos_tab.get_attribute("aria-selected") != "true":
-                anexos_click_success = False
-                for attempt in range(3):
-                    try:
-                        if attempt == 0: await anexos_tab.click(timeout=10000)
-                        elif attempt == 1: await anexos_tab.click(force=True, timeout=10000)
-                        else: await anexos_tab.evaluate("element => element.click()")
-                        await page.wait_for_timeout(1500)
-                        if await anexos_tab.get_attribute("aria-selected") == "true":
-                            logger.info("Anexos tab selected.")
-                            anexos_click_success = True; break
-                        else: logger.warning(f"Anexos aria-selected still false after attempt {attempt + 1}.")
-                    except Exception as click_err: logger.error(f"Anexos click attempt {attempt + 1} error: {click_err}")
-                if not anexos_click_success: raise Exception("Failed to select Anexos tab.")
-            else: logger.info("Anexos tab already selected.")
-
-            await page.wait_for_timeout(5000) # Wait for content
-            screenshot_path = output_dirs['screenshots'] / f"detail_{processo_num_clean}_3_anexos_tab_selected.png"
-            await page.screenshot(path=screenshot_path)
-
-            no_anexos_files = False
-            try:
-                if await page.locator(anexos_no_data_selector).first.is_visible(timeout=2000):
-                    logger.info(f"No Anexos files found for {processo_num_clean}.")
-                    no_anexos_files = True
-            except (PlaywrightTimeoutError, PlaywrightError): pass
-
-            if not no_anexos_files:
-                logger.info(f"Looking for Anexos download links...")
+        # === STEP 1: ENSURE WE'RE ON ANEXOS TAB ONLY ===
+        logger_instance.info(f"🎯 STEP 1: Selecting ANEXOS tab only...")
+        anexos_tab = page.locator(anexos_tab_selector).first
+        await anexos_tab.wait_for(state="visible", timeout=20000)
+        
+        # Force selection of Anexos tab
+        if await anexos_tab.get_attribute("aria-selected") != "true":
+            logger_instance.info(f"📎 Clicking ANEXOS tab (not currently selected)")
+            for attempt in range(3):
                 try:
-                    await page.locator(anexos_link_selector).first.wait_for(state="visible", timeout=20000)
-                    download_links = await page.locator(anexos_link_selector).all()
-                    logger.info(f"Found {len(download_links)} potential Anexos links.")
-                    cookies = await context.cookies()
-                    page_url = page.url
-                    for i, link_locator in enumerate(download_links):
-                        try:
-                            href = await link_locator.get_attribute('href')
-                            download_url = urljoin(page_url, href)
-                            displayed_filename = f"anexo_{i+1}"
-                            temp_target_path = temp_process_dir / clean_filename(displayed_filename)
-                            success, actual_path = await download_file_requests(download_url, temp_target_path, cookies, page_url)
-                            if success and actual_path:
-                                downloaded_file_paths.append(str(actual_path))
-                            else: 
-                                # Try to find most recent file as fallback
-                                files = list(temp_process_dir.glob('*'))
-                                if files:
-                                    actual_file_path = str(max(files, key=os.path.getctime))
-                                    if os.path.exists(actual_file_path):
-                                        downloaded_file_paths.append(actual_file_path)
-                                        logger.info(f"Using fallback found file: {actual_file_path}")
-                                    else:
-                                        logger.error(f"Anexo download successful but file missing: {temp_target_path}")
-                                else:
-                                    logger.error(f"Failed to download anexo: {download_url}")
-                            await asyncio.sleep(0.5)
-                        except Exception as dl_err: logger.error(f"Error processing Anexo link {i+1}: {dl_err}", exc_info=True)
-                except (PlaywrightTimeoutError, PlaywrightError) as e: logger.warning(f"Timeout/Error finding Anexos links: {e}")
+                    if attempt == 0: 
+                        await anexos_tab.click(timeout=10000)
+                    elif attempt == 1: 
+                        await anexos_tab.click(force=True, timeout=10000)
+                    else: 
+                        await anexos_tab.evaluate("element => element.click()")
+                    
+                    await page.wait_for_timeout(1500)
+                    if await anexos_tab.get_attribute("aria-selected") == "true":
+                        logger_instance.info("✅ ANEXOS tab successfully selected")
+                        break
+                    else: 
+                        logger_instance.warning(f"🔄 ANEXOS tab selection attempt {attempt + 1} - still not selected")
+                except Exception as click_err: 
+                    logger_instance.error(f"❌ ANEXOS tab click attempt {attempt + 1} failed: {click_err}")
+        else: 
+            logger_instance.info("✅ ANEXOS tab already selected")
 
-            anexos_processed = True
+        # === STEP 2: VERIFY WE'RE ONLY IN ANEXOS CONTENT ===
+        await page.wait_for_timeout(3000)  # Wait for Anexos content to load
+        
+        # Double-check we're in the right place
+        anexos_tab_selected = await anexos_tab.get_attribute("aria-selected")
+        if anexos_tab_selected != "true":
+            logger_instance.error(f"❌ CRITICAL: Not on ANEXOS tab! aria-selected={anexos_tab_selected}")
+            return False
+            
+        logger_instance.info(f"✅ CONFIRMED: Processing ANEXOS content only")
 
-        except Exception as anexos_err:
-            logger.error(f"Error during 'Anexos' processing stage: {anexos_err}", exc_info=True)
-            anexos_processed = False
-
-        # -----------------------------------------
-        # Step 2: Process 'Relação Materiais' Tab
-        # -----------------------------------------
-        logger.info("--- Processing 'Relação Materiais' Tab ---")
-        pdf_request_url = None
-        request_handler_finished = asyncio.Event()
-
-        # --- Define async handler for network requests ---
-        async def handle_route(route):
-            nonlocal pdf_request_url
-            request = route.request
-            url = request.url
-            resource_type = request.resource_type
-
-            # Log only in debug mode to reduce noise
-            logger.debug(f"Intercepted Route: URL={url}, Type={resource_type}")
-
-            # Only intercept if we haven't found the PDF URL yet
-            if pdf_request_url is None:
-                is_pdf_likely = False
-                # Check for URLs likely containing the PDF
-                if ('docserver' in url.lower() or url.lower().endswith('.pdf')) and not url.lower().endswith(('.js', '.css', '.woff', '.woff2', '.png', '.jpg', '.jpeg', '.gif')):
-                    is_pdf_likely = True
-                    logger.debug(f"MATCHED PDF heuristic: URL={url}")
-                # Add another check: maybe the PDF is served via a generic endpoint with specific params?
-                elif 'sap/opu/odata' in url.lower() and '$value' in url.lower() : # Common SAP pattern for files
-                    is_pdf_likely = True
-                    logger.debug(f"MATCHED SAP OData heuristic: URL={url}")
-                # Special case for COPASA's zsrm_viewpdf endpoint (Relação Materiais)
-                elif 'sap/bc/pagina/zsrm_viewpdf' in url.lower():
-                    is_pdf_likely = True
-                    logger.debug(f"MATCHED COPASA's zsrm_viewpdf heuristic: URL={url}")
-
-                if is_pdf_likely:
-                    logger.info(f"Intercepted CANDIDATE PDF request: {url}")
-                    pdf_request_url = url # Capture the URL
-                    request_handler_finished.set() # Signal found
-                     try:
-                         logger.debug(f"Aborting request for captured PDF URL: {url}")
-                         await route.abort()
-                         return # Stop processing this route
-                     except PlaywrightError as abort_err:
-                         if "Request is already handled" not in str(abort_err):
-                              logger.warning(f"Error aborting route for {url}: {abort_err}")
-                          if not request_handler_finished.is_set(): request_handler_finished.set()
-                         return
-            # --- Continue Logic ---
-            try:
-                # Simply attempt to continue
-                await route.continue_()
-            except PlaywrightError as cont_err:
-                # Log only unexpected errors
-                if "Request context disposed" not in str(cont_err) and \
-                   "Request is already handled" not in str(cont_err):
-                    logger.warning(f"Error continuing route for {url}: {cont_err}")
-            except Exception as gen_cont_err:
-                logger.error(f"Generic error continuing route for {url}: {gen_cont_err}", exc_info=True)
-        # --- Setup Interception BEFORE Clicking ---
-        route_handler = lambda route: asyncio.create_task(handle_route(route))
+        # === STEP 3: CHECK FOR ANEXOS FILES ===
+        no_anexos_files = False
         try:
-            logger.info("Setting up network interception for Relacao Materiais PDF URL...")
-            await page.route("**/*", route_handler)
+            if await page.locator(anexos_no_data_selector).first.is_visible(timeout=2000):
+                logger_instance.info(f"ℹ️ No ANEXOS files found for {processo_num_clean}")
+                no_anexos_files = True
+        except (PlaywrightTimeoutError, PlaywrightError): 
+            logger_instance.debug(f"No 'no data' message found - assuming ANEXOS files exist")
 
-            relacao_tab = page.locator(relacao_tab_selector).first
-            await relacao_tab.wait_for(state="visible", timeout=15000)
-
-            if await relacao_tab.get_attribute("aria-selected") != "true":
-                relacao_click_success = False
-                for attempt in range(3):
-                     logger.info(f"Attempting Relacao Materiais click (Attempt {attempt + 1})...")
-                     try:
-                         if attempt == 0: await relacao_tab.click(timeout=10000)
-                         elif attempt == 1: await relacao_tab.click(force=True, timeout=10000)
-                         else: await relacao_tab.evaluate("element => element.click()")
-                         await page.wait_for_timeout(500) # Shorter wait, network handler is active
-                         if await relacao_tab.get_attribute("aria-selected") == "true":
-                             logger.info("Relacao Materiais tab selected.")
-                             relacao_click_success = True; break
-                         else: logger.warning(f"Relacao aria-selected still false after attempt {attempt + 1}.")
-                     except Exception as click_err: logger.error(f"Relacao click attempt {attempt + 1} error: {click_err}")
-                 if not relacao_click_success: raise Exception("Failed to select Relacao Materiais tab.")
-            else:
-                logger.info("Relacao Materiais tab already selected.")
-                relacao_click_success = True
-
-            # --- Wait for PDF Request to be Intercepted ---
-            if relacao_click_success:
-                try:
-                    logger.debug("Waiting up to 30s for PDF URL interception...")
-                    await asyncio.wait_for(request_handler_finished.wait(), timeout=30.0)
-                    logger.info("PDF URL interception signal received.")
-                except asyncio.TimeoutError:
-                    logger.warning("Timed out waiting for PDF request interception for Relacao Materiais.")
-                    screenshot_path = output_dirs['screenshots'] / f"detail_{processo_num_clean}_7_relacao_intercept_timeout.png"
-                    await page.screenshot(path=screenshot_path)
-
-            # --- Download if URL was captured ---
-            if pdf_request_url:
-                logger.info(f"Proceeding to download captured PDF URL: {pdf_request_url}")
-                target_filename = f"Relacao_Materiais_{processo_num_clean}.pdf"
-                target_path = output_dirs['archive'] / target_filename
-                cookies = await context.cookies()
-                success, actual_path = await download_file_requests(pdf_request_url, target_path, cookies, page.url)
-                if success and actual_path:
-                    downloaded_file_paths.append(str(actual_path))
-                    relacao_downloaded_this_step = True
-                else:
-                     # Look for any recently created PDF files in the archive directory
-                     try:
-                         pdf_files = list(output_dirs['archive'].glob('*.pdf'))
-                         if pdf_files:
-                             # Get the most recently created PDF file
-                             actual_file_path = str(max(pdf_files, key=os.path.getctime))
-                             if os.path.exists(actual_file_path):
-                                 downloaded_file_paths.append(actual_file_path)
-                                 logger.info(f"Using actual downloaded PDF path: {actual_file_path}")
-                                 relacao_downloaded_this_step = True
-                             else:
-                                 logger.error(f"Relacao PDF download reported success but file is missing")
-                     except Exception as find_err:
-                         logger.error(f"Error finding actual PDF file: {find_err}")
-            else:
-                logger.warning("No PDF URL was captured via network interception for Relacao Materiais.")
-
-            relacao_processed = True # Mark Relacao stage as attempted
-
-        except Exception as relacao_err:
-             logger.error(f"Error during 'Relação Materiais' processing stage: {relacao_err}", exc_info=True)
-             relacao_processed = False # Mark stage itself as failed
-        finally:
-             # --- ALWAYS Unroute ---
-             try:
-                  logger.debug("Removing network interception.")
-                  await page.unroute("**/*", handler=route_handler)
-             except Exception as unroute_err:
-                  logger.error(f"Error trying to unroute: {unroute_err}")
-
-        # ---------------------------------
-        # Step 3: Create Final ZIP Archive
-        # ---------------------------------
-        if downloaded_file_paths:
-            zip_filename = f"COPASA_{objeto_clean}_{processo_num_clean}.zip"
-            zip_filepath = output_dirs['archive'] / zip_filename
-            if create_zip_archive(downloaded_file_paths, zip_filepath):
-                final_zip_success = True
-                # Update tender_data with download information
-                tender_data["downloaded_zip_path"] = str(zip_filepath)
+        # === STEP 4: DOWNLOAD ANEXOS FILES ONLY ===
+        if not no_anexos_files:
+            logger_instance.info(f"🔍 Looking for ANEXOS download links only...")
+            try:
+                await page.locator(anexos_link_selector).first.wait_for(state="visible", timeout=15000)
                 
-                if not relacao_downloaded_this_step and relacao_processed:
-                     logger.warning(f"ZIP created for {processo_num_clean}, but 'Relação Materiais' PDF might be missing (download failed).")
-                elif not relacao_processed:
-                     logger.warning(f"ZIP created for {processo_num_clean}, but 'Relação Materiais' stage failed.")
+                # Get total count of ANEXOS links only
+                total_anexos_links = await page.locator(anexos_link_selector).count()
+                logger_instance.info(f"📎 Found {total_anexos_links} ANEXOS download links (no other content)")
+                
+                cookies = await context.cookies()
+                page_url = page.url
+                
+                # Process ANEXOS links one by one to avoid stale elements
+                for i in range(total_anexos_links):
+                    try:
+                        # CRITICAL: Re-query DOM each time to avoid stale elements
+                        logger_instance.debug(f"🔄 Re-querying DOM for link {i+1}/{total_anexos_links}")
+                        
+                        # Get fresh count and verify we still have enough links
+                        current_links = await page.locator(anexos_link_selector).count()
+                        if i >= current_links:
+                            logger_instance.warning(f"Link {i+1} no longer exists (only {current_links} links found), skipping")
+                            continue
+                        
+                        # Get a fresh locator for the current link
+                        current_anexos_link = page.locator(anexos_link_selector).nth(i)
+                        
+                        # Wait for the specific ANEXOS link to be available with retries
+                        link_found = False
+                        for attempt in range(3):
+                            try:
+                                await current_anexos_link.wait_for(state="attached", timeout=5000)
+                                link_found = True
+                                break
+                            except:
+                                logger_instance.debug(f"Link {i+1} attempt {attempt+1} failed, retrying...")
+                                await page.wait_for_timeout(1000)
+                        
+                        if not link_found:
+                            logger_instance.warning(f"Could not find ANEXOS link {i+1} after retries, skipping")
+                            continue
+                        
+                        href = await current_anexos_link.get_attribute('href')
+                        if not href:
+                            logger_instance.warning(f"ANEXOS link {i+1} has no href attribute, skipping")
+                            continue
+                            
+                        download_url = urljoin(page_url, href)
+                        displayed_filename = f"anexo_{i+1}"
+                        temp_target_path = temp_process_dir / clean_filename(displayed_filename)
+                        
+                        logger_instance.info(f"📥 Downloading ANEXOS file {i+1}/{total_anexos_links}: {download_url.split('/')[-1] if '/' in download_url else download_url}")
+                        
+                        success, actual_path = await download_file_requests_optimized(
+                            download_url, temp_target_path, cookies, page_url
+                        )
+                        
+                        if success and actual_path:
+                            downloaded_file_paths.append(str(actual_path))
+                            logger_instance.info(f"✅ Downloaded ANEXOS {i+1}/{total_anexos_links}: {actual_path.name}")
+                        else: 
+                            logger_instance.warning(f"❌ Failed to download ANEXOS file {i+1}/{total_anexos_links}")
+                        
+                        # Brief pause between downloads to be respectful to server
+                        await asyncio.sleep(0.3)
+                        
+                    except Exception as dl_err: 
+                        logger_instance.error(f"Error processing ANEXOS link {i+1}: {dl_err}")
+                        # Continue to next ANEXOS file instead of failing completely
+                        continue
+                        
+            except (PlaywrightTimeoutError, PlaywrightError) as e: 
+                logger_instance.warning(f"Timeout/Error finding ANEXOS links: {e}")
+
+        # === STEP 5: CREATE ZIP WITH ANEXOS FILES ONLY ===
+        if downloaded_file_paths:
+            zip_filename = f"COPASA_ANEXOS_ONLY_{objeto_clean}_{processo_num_clean}.zip"
+            zip_filepath = output_dirs['archive'] / zip_filename
+            
+            logger_instance.info(f"📦 Creating ZIP with {len(downloaded_file_paths)} ANEXOS files only...")
+            
+            if create_zip_archive(downloaded_file_paths, zip_filepath):
+                tender_data["downloaded_zip_path"] = str(zip_filepath)
+                logger_instance.info(f"✅ Created ANEXOS-ONLY ZIP with {len(downloaded_file_paths)} files: {zip_filepath.name}")
+                logger_instance.info(f"🚫 ZIP contains ZERO files from: Relacao Materiais, Dados Gerais, or other tabs")
+                return True
             else:
-                logger.error(f"Failed to create final ZIP for {processo_num_clean}")
-        elif anexos_processed and relacao_processed:
-             logger.info(f"Processed detail page for {processo_num_clean}, but no files were downloaded or zipped.")
-             final_zip_success = False  # Changed to False since we need a ZIP file for the framework
+                logger_instance.error(f"❌ Failed to create ANEXOS ZIP for {processo_num_clean}")
+                return False
         else:
-             logger.error(f"Did not successfully process all required stages for {processo_num_clean}. No ZIP created.")
-             final_zip_success = False
+             logger_instance.info(f"ℹ️ No ANEXOS attachments found for {processo_num_clean}")
+             return False
+
+        # === FINAL STEP: RELIABLE BROWSER BACK NAVIGATION ===
+        logger_instance.info(f"🔙 Using browser back button to return to search results")
+        try:
+            # Use browser's native back button - most reliable method
+            await page.go_back(wait_until="networkidle", timeout=15000)
+            
+            # Wait a moment for the search page to stabilize
+            await page.wait_for_timeout(2000)
+            
+            # Verify we're back on the search results page
+            search_table_selector = 'div[id*="table"] tbody tr'
+            await page.locator(search_table_selector).first.wait_for(state="visible", timeout=10000)
+            
+            logger_instance.info(f"✅ Successfully returned to search results using browser back")
+            
+        except Exception as nav_error:
+            logger_instance.warning(f"Browser back failed, trying alternative navigation: {nav_error}")
+            try:
+                # Fallback: Direct navigation to search URL
+                current_url = page.url
+                if "pesquisaDetalhes" in current_url:
+                    # Extract the base search URL
+                    search_url = "https://www2.copasa.com.br/PortalComprasPrd/#/pesquisa/oAno=2025&oModalidade=PREGAO_ELETRONICO&oEstagioSigla=HO"
+                    await page.goto(search_url, wait_until="networkidle", timeout=15000)
+                    await page.wait_for_timeout(3000)
+                    logger_instance.info(f"✅ Fallback navigation to search URL successful")
+            except Exception as fallback_error:
+                logger_instance.error(f"Both navigation methods failed: {fallback_error}")
+                # Continue anyway - the main loop will handle re-navigation if needed
 
     except Exception as e:
-        logger.error(f"Critical error processing detail page for {processo_num_clean}: {e}", exc_info=True)
-        final_zip_success = False
+        logger_instance.error(f"Critical error processing ANEXOS-ONLY for {processo_num_clean}: {e}", exc_info=True)
+        return False
     finally:
         # Clean up temp directory
         try:
             if temp_process_dir.exists(): 
                 shutil.rmtree(temp_process_dir)
-                logger.debug(f"Cleaned up temp directory: {temp_process_dir}")
+                logger_instance.debug(f"🧹 Cleaned up temp directory: {temp_process_dir}")
         except Exception as cleanup_e: 
-            logger.error(f"Error cleaning temp dir {temp_process_dir}: {cleanup_e}")
+            logger_instance.error(f"Error cleaning temp dir {temp_process_dir}: {cleanup_e}")
 
-    return final_zip_success
+        logger_instance.info(f"📋 ANEXOS-ONLY PROCESSING COMPLETE for {processo_num_clean}")
+        logger_instance.info(f"🔒 GUARANTEE: No files processed from other tabs")
 
-async def process_search_page(
-    page: Page, 
-    context: BrowserContext, 
-    search_url: str, 
-    output_dirs: Dict[str, Path], 
+def save_processed_state(output_dirs: Dict[str, Path], processed_set: Set[str], company_id: str) -> None:
+    """Save the set of processed process numbers to the state file."""
+    state_file_name = STATE_FILE_NAME_TEMPLATE.format(company_id)
+    state_file_path = output_dirs['state'] / state_file_name
+    try:
+        valid_processed_items = [item for item in list(processed_set) if item is not None]
+        data = {'processed_copasa_processos': sorted(valid_processed_items)}
+        with open(state_file_path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2)
+        logger.info(f"Saved {len(processed_set)} processed IDs to {state_file_path}")
+    except (IOError, Exception) as e:
+        logger.error(f"Error saving state file {state_file_path}: {e}", exc_info=True)
+
+async def _extract_cell_text(cell_locator: Locator, logger_instance: logging.Logger) -> str:
+    """Extract text content from a table cell, handling potential inner elements."""
+    try:
+        inner_selectors_priority = [
+            'a.sapMLnk',
+            'span.sapMText',
+            'div.sapMText',
+            'span.sapMObjectIdentifierTitle',
+            'span.sapMObjectNumberText',
+            '.sapUiTableCellInner > span:not([class*="sapUiIcon"])',
+            '.sapUiTableCellInner > div:not([class*="sapUiHidden"])',
+        ]
+
+        for selector in inner_selectors_priority:
+            inner_elements = cell_locator.locator(selector)
+            if await inner_elements.count() > 0:
+                texts_list = await inner_elements.all_text_contents()
+                cell_text = " ".join([t.strip() for t in texts_list if t.strip()])
+                if cell_text:
+                    return cell_text
+        
+        all_inner_texts = await cell_locator.locator('*:not(script):not(style):not(button):not(input)').all_text_contents()
+        if all_inner_texts:
+            cell_text = " ".join([t.strip() for t in all_inner_texts if t.strip()])
+            if cell_text:
+                return cell_text
+
+        cell_text = (await cell_locator.text_content() or "").strip()
+        return cell_text
+    except Exception as e:
+        logger_instance.debug(f"Soft error extracting cell text, falling back to direct text_content: {e}")
+        return (await cell_locator.text_content() or "").strip()
+
+async def process_search_page_with_integrated_clicking(
+    page: Page,
+    context: BrowserContext,
+    search_url: str,
+    output_dirs: Dict[str, Path],
     processed_state: Set[str],
-    keywords: List[str] = []
+    keywords: List[str],
+    logger_instance: logging.Logger
 ) -> List[Dict]:
     """
-    Process the search results page, finding and handling tender items.
-    
-    Args:
-        page: Playwright page instance
-        context: Playwright browser context
-        search_url: URL of the search page
-        output_dirs: Dictionary of output directories
-        processed_state: Set of already processed tender IDs
-        keywords: List of keywords to filter processes with (empty list = no filtering)
-        
-    Returns:
-        List of processed tender information dictionaries
+    FIXED VERSION: Integrates link clicking during row processing like the working row counter script.
     """
-    newly_processed_tenders = []
+    processed_tenders = []
+    processed_row_signatures_this_scrape = set()
+
+    logger_instance.info(f"🔧 FIXED: Processing search results page: {search_url}")
+    logger_instance.info(f"🔑 FIXED: Keywords being used: {keywords}")
+    logger_instance.info(f"🔑 FIXED: Already processed count: {len(processed_state)}")
     
     try:
-        logger.info(f"Processing search results page: {search_url}")
-        await page.goto(search_url, wait_until="networkidle", timeout=60000)
-        screenshot_path = output_dirs['screenshots'] / f"search_{clean_filename(urlparse(search_url).fragment)}.png"
-        await page.screenshot(path=screenshot_path)
+        await page.goto(search_url, wait_until="networkidle", timeout=120000)
+        logger_instance.info(f"✅ Initial navigation complete")
+        
+        # Take a screenshot for debugging
+        screenshot_path = output_dirs['screenshots'] / f"fixed_initial_{datetime.now():%Y%m%d%H%M%S}.png"
+        await page.screenshot(path=screenshot_path, full_page=True)
+        logger_instance.info(f"📸 Screenshot saved: {screenshot_path}")
 
-        table_selector = 'div[id$="ViewContentSearchList--table-tableCCnt"]'
-        row_selector = f'{table_selector} tr.sapUiTableContentRow:not(.sapUiTableRowHidden)'
+        logger_instance.debug(f"Waiting for table component wrapper...")
+        await page.wait_for_selector(COPASA_TABLE_COMPONENT_SELECTOR, state="attached", timeout=90000)
+        
+        logger_instance.debug(f"Waiting for content scroll area...")
+        content_area_locator = page.locator(COPASA_CONTENT_SCROLL_AREA_SELECTOR)
+        await content_area_locator.wait_for(state="visible", timeout=60000)
+        
+        logger_instance.debug(f"Waiting for table body...")
+        await page.wait_for_selector(COPASA_TABLE_BODY_SELECTOR, state="attached", timeout=30000)
+        logger_instance.debug("✅ Initial table elements are present")
 
-        try:
-            logger.debug(f"Waiting for table container: {table_selector}")
-            await page.locator(table_selector).wait_for(state="visible", timeout=30000)
-            await page.wait_for_timeout(3000)
-            rows = await page.locator(row_selector).all()
-            logger.info(f"Found {len(rows)} visible rows.")
-        except Exception as e:
-            logger.error(f"Could not find table/rows on {search_url}: {e}")
-            screenshot_path = output_dirs['screenshots'] / f"search_fail_table_{clean_filename(urlparse(search_url).fragment)}.png"
-            await page.screenshot(path=screenshot_path)
-            return newly_processed_tenders
-
-        if not rows: 
-            logger.info(f"No rows found on {search_url}.")
-            return newly_processed_tenders
-
-        rows_data = []
-        for i, row_locator in enumerate(rows):
-             try:
-                # Check process status - skip closed processes
-                estagio_locator = row_locator.locator('td[data-sap-ui-colid*="estagioId"]')
-                estagio_text = await estagio_locator.text_content(timeout=5000) if await estagio_locator.count() else ""
-                if "Encerrado" in estagio_text: 
-                    continue
-
-                # Get process link and object description
-                processo_link_locator = row_locator.locator('td[data-sap-ui-colid*="numeroProcessoId"] a.sapMLnk')
-                objeto_locator = row_locator.locator('td[data-sap-ui-colid*="objetoId"]')
-
-                if await processo_link_locator.count() == 0 or await objeto_locator.count() == 0: 
-                    continue
-
-                processo_num_text = await processo_link_locator.text_content(timeout=5000)
-                processo_num_clean = clean_filename(processo_num_text.strip())
-                if not processo_num_clean: 
-                    continue
-
-                # Skip already processed items
-                if processo_num_clean in processed_state:
-                    logger.info(f"Row {i}: Process {processo_num_clean} already handled. Skipping.")
-                    continue
-
-                # Get tender object (title) and handle keyword filtering
-                objeto_text = await objeto_locator.text_content(timeout=5000) or "UnknownObjeto"
-                
-                # Filter by keywords if provided
-                if keywords:
-                    objeto_text_lower = objeto_text.lower()
-                    if not any(keyword.lower() in objeto_text_lower for keyword in keywords):
-                        logger.debug(f"Row {i}: Process {processo_num_clean} doesn't match any keywords. Skipping.")
-                        continue
-                
-                objeto_clean = clean_filename(objeto_text.strip(), max_length=60)
-
-                logger.info(f"Row {i}: Found active process {processo_num_clean} ('{objeto_clean}'). Queuing.")
-                rows_data.append({
-                    "processo_num_text": processo_num_text.strip(),
-                    "processo_num": processo_num_clean,
-                    "objeto": objeto_clean,
-                    "objeto_original": objeto_text.strip()
-                })
-             except Exception as row_err: 
-                 logger.error(f"Error extracting row {i} data: {row_err}", exc_info=True)
-
-        logger.info(f"Processing details for {len(rows_data)} new active processes...")
-        for data in rows_data:
-            processo_num = data['processo_num']
-            objeto = data['objeto']
-            processo_num_text_original = data['processo_num_text']
-            objeto_original = data['objeto_original']
-            
-            # Prepare tender data dictionary that will be populated in process_detail_page
-            tender_data = {
-                "tender_id": processo_num,
-                "title": objeto_original,
-                "downloaded_zip_path": "",  # Will be populated in process_detail_page
-                "source_url": search_url
-            }
-            
-            link_selector_for_click = f'td[data-sap-ui-colid*="numeroProcessoId"] a.sapMLnk:has-text("{processo_num_text_original}")'
-            success = False
-            
-            try:
-                logger.info(f"Locating and clicking link for process {processo_num}...")
-                current_link_locator = page.locator(link_selector_for_click).first
-                await current_link_locator.wait_for(state="visible", timeout=10000)
-                await current_link_locator.click()
-                await page.wait_for_load_state("networkidle", timeout=60000)
-
-                # Save detail page URL as the source URL
-                tender_data["source_url"] = page.url
-                
-                # Process the detail page and populate tender_data
-                success = await process_detail_page(
-                    page, context, objeto, processo_num, output_dirs, tender_data
-                )
-
-                if success and tender_data["downloaded_zip_path"]:
-                    logger.info(f"Successfully processed detail page for {processo_num}")
-                    # Only add to processed tenders if we have a zip path
-                    newly_processed_tenders.append(tender_data)
-                    processed_state.add(processo_num)
-                else: 
-                    logger.warning(f"Failed processing detail page for {processo_num}")
-
-                logger.info(f"Navigating back to search results from {processo_num}.")
-                await page.go_back(wait_until="networkidle", timeout=60000)
-                logger.debug("Waiting for search table after go_back...")
-                await page.locator(table_selector).wait_for(state="visible", timeout=45000)
-                await page.wait_for_timeout(2000)
-                logger.debug("Search table ready after go_back.")
-
-            except Exception as detail_e:
-                logger.error(f"Error during detail processing/navigation for {processo_num}: {detail_e}", exc_info=True)
-                screenshot_path = output_dirs['screenshots'] / f"detail_processing_error_{processo_num}.png"
-                await page.screenshot(path=screenshot_path)
-                try: # Recovery attempt
-                    logger.warning(f"Attempting recovery navigation to {search_url}")
-                    await page.goto(search_url, wait_until="networkidle", timeout=60000)
-                    await page.locator(table_selector).wait_for(state="visible", timeout=30000)
-                except Exception as recovery_e:
-                    logger.error(f"Recovery failed for {search_url}: {recovery_e}. Aborting.", exc_info=True)
-                    break
-
-        logger.info(f"Finished processing search page: {search_url}")
-
-    except PlaywrightTimeoutError as pte:
-         logger.error(f"Timeout error on search page {search_url}: {pte}")
-         screenshot_path = output_dirs['screenshots'] / f"timeout_error_{clean_filename(urlparse(search_url).fragment)}.png"
-         try: await page.screenshot(path=screenshot_path)
-         except Exception: pass
+        await page.wait_for_timeout(5000)
+        
+    except PlaywrightTimeoutError as e:
+        logger_instance.error(f"Timeout during page setup for {search_url}: {e}")
+        return []
     except Exception as e:
-        logger.error(f"General error on search page {search_url}: {e}", exc_info=True)
-        screenshot_path = output_dirs['screenshots'] / f"general_error_{clean_filename(urlparse(search_url).fragment)}.png"
-        try: await page.screenshot(path=screenshot_path)
-        except Exception: pass
+        logger_instance.error(f"ERROR during page setup for {search_url}: {e}", exc_info=True)
+        return []
 
-    return newly_processed_tenders
+    # Header Extraction
+    final_headers = COPASA_EXPECTED_HEADERS
+    header_to_index_map = {text: i for i, text in enumerate(final_headers)}
+    logger_instance.info(f"📋 Using expected headers: {final_headers}")
 
-async def handle_copasa_download(
+    # Get indices for critical columns
+    idx_processo_num = header_to_index_map.get("N° processo", 1)
+    idx_objeto = header_to_index_map.get("Objeto", 2)
+    idx_estagio = header_to_index_map.get("Estágio", 4)
+    
+    logger_instance.info(f"📍 Critical column indices: N° processo={idx_processo_num}, Objeto={idx_objeto}, Estágio={idx_estagio}")
+
+    # --- INTEGRATED SCROLLING AND CLICKING LOOP ---
+    logger_instance.info("📊 === INTEGRATED: Scrolling and processing links ====")
+    scroll_attempts = 0
+    stable_no_new_rows_iterations = 0
+    last_total_unique_rows = -1
+    scroll_area_bbox = await content_area_locator.bounding_box(timeout=5000) if content_area_locator else None
+
+    while scroll_attempts < COPASA_MAX_SCROLL_ATTEMPTS:
+        if scroll_area_bbox:
+            await page.mouse.move(
+                scroll_area_bbox['x'] + scroll_area_bbox['width'] / 2,
+                scroll_area_bbox['y'] + scroll_area_bbox['height'] / 2
+            )
+        await page.mouse.wheel(0, 800)
+        await page.wait_for_timeout(3000)  # Wait for content to load
+
+        current_row_elements = await page.locator(COPASA_ROW_SELECTOR_IN_TABLE).all()
+        new_qualifying_found_this_scroll = 0
+
+        for row_idx, row_element in enumerate(current_row_elements):
+            try:
+                cells = await row_element.locator('td').all()
+                if len(cells) < max(idx_processo_num, idx_objeto, idx_estagio) + 1:
+                    logger_instance.debug(f"🔧 ROW {row_idx}: Insufficient cells ({len(cells)}), skipping")
+                    continue
+
+                row_data_values = [await _extract_cell_text(cell, logger_instance) for cell in cells]
+                current_row_signature = tuple(row_data_values)
+
+                if not any(current_row_signature):
+                    logger_instance.debug(f"🔧 ROW {row_idx}: All cells empty, skipping")
+                    continue
+                
+                if current_row_signature not in processed_row_signatures_this_scrape:
+                    processed_row_signatures_this_scrape.add(current_row_signature)
+
+                    # Extract the three critical values
+                    processo_num_text = row_data_values[idx_processo_num].strip() if idx_processo_num < len(row_data_values) else ""
+                    objeto_text = row_data_values[idx_objeto].strip() if idx_objeto < len(row_data_values) else ""
+                    estagio_text = row_data_values[idx_estagio].strip() if idx_estagio < len(row_data_values) else ""
+
+                    # DEBUG: Log every row to see what we're extracting
+                    logger_instance.debug(f"🔍 ROW {row_idx}: Processo='{processo_num_text}', Objeto='{objeto_text[:50]}...', Estágio='{estagio_text}'")
+
+                    # Filter by status first
+                    if "Encerrado" in estagio_text or "Fechado" in estagio_text or "Cancelado" in estagio_text:
+                        logger_instance.debug(f"❌ FILTERED OUT (Status): {processo_num_text} - {estagio_text}")
+                        continue
+
+                    # Clean process number
+                    processo_num_clean = clean_filename(re.sub(r'\s*\([^)]*\)\s*$', '', processo_num_text))
+                    if not processo_num_clean:
+                        logger_instance.debug(f"❌ FILTERED OUT (Empty process): '{processo_num_text}'")
+                        continue
+                    
+                    # Check if already processed
+                    if processo_num_clean in processed_state:
+                        logger_instance.debug(f"❌ FILTERED OUT (Already processed): {processo_num_clean}")
+                        continue
+
+                    # KEYWORD CHECKING
+                    if keywords:
+                        objeto_text_lower = objeto_text.lower()
+                        matched_keywords = [kw for kw in keywords if kw.lower() in objeto_text_lower]
+                        if not matched_keywords:
+                            logger_instance.debug(f"❌ FILTERED OUT (No keyword match): {processo_num_clean} - '{objeto_text[:50]}...'")
+                            continue
+                        logger_instance.info(f"✅ KEYWORD MATCH: {processo_num_clean} matched {matched_keywords}")
+                    else:
+                        logger_instance.debug(f"ℹ️ NO KEYWORDS PROVIDED - accepting all active tenders")
+                    
+                    logger_instance.info(f"🎯 QUALIFYING TENDER: {processo_num_clean}, {objeto_text[:60]}..., {estagio_text}")
+                    
+                    # === INTEGRATED LINK CLICKING (from working row counter script) ===
+                    if len(cells) > idx_processo_num:
+                        np_cell_element = cells[idx_processo_num]  # 'N° processo' cell
+                        link_locator = np_cell_element.locator('a').first
+                        
+                        if await link_locator.count() > 0:
+                            link_href = await link_locator.get_attribute('href')
+                            logger_instance.info(f"🔗 Clicking link for 'N° processo': {processo_num_text} (HREF: {link_href})")
+                            
+                            current_page_url = page.url
+                            new_page_opened = False
+                            new_page_obj = None
+                            
+                            async def handle_new_page(new_page_instance):
+                                nonlocal new_page_opened, new_page_obj
+                                new_page_opened = True
+                                new_page_obj = new_page_instance
+                                logger_instance.info(f"INFO: New tab opened: {new_page_instance.url}")
+                                await new_page_instance.wait_for_load_state('networkidle', timeout=30000)
+                                logger_instance.info(f"INFO: New tab content loaded.")
+
+                            page.context.once('page', handle_new_page)
+
+                            try:
+                                await link_locator.click(timeout=15000)
+                                await page.wait_for_timeout(3000)  # Wait for navigation or new tab
+
+                                page_to_process = None
+                                
+                                if new_page_opened and new_page_obj:
+                                    # New tab opened
+                                    page_to_process = new_page_obj
+                                    await new_page_obj.bring_to_front()
+                                    logger_instance.info(f"🔄 Processing in new tab: {new_page_obj.url}")
+                                elif not new_page_opened and page.url != current_page_url:
+                                    # Same tab navigation
+                                    page_to_process = page
+                                    logger_instance.info(f"🔄 Processing in same tab (navigated to): {page.url}")
+                                else:
+                                    logger_instance.warning(f"❌ Link clicked but no navigation detected")
+                                    continue
+
+                                if page_to_process:
+                                    # Create tender data
+                                    tender_data = {
+                                        "tender_id": processo_num_clean,
+                                        "title": objeto_text,
+                                        "downloaded_zip_path": None,
+                                        "source_url": page_to_process.url,
+                                        "process_number_original": processo_num_text,
+                                        "status_original": estagio_text
+                                    }
+                                    
+                                    # Process Anexos only
+                                    success_detail = await process_anexos_only(
+                                        page_to_process, context, objeto_text, processo_num_clean, 
+                                        output_dirs, tender_data, logger_instance
+                                    )
+                                    
+                                    if success_detail and tender_data.get("downloaded_zip_path"):
+                                        processed_tenders.append(tender_data)
+                                        processed_state.add(processo_num_clean)
+                                        new_qualifying_found_this_scroll += 1
+                                        logger_instance.info(f"✅ Successfully processed: {processo_num_clean}")
+                                    else:
+                                        logger_instance.warning(f"❌ Failed to process or no files found: {processo_num_clean}")
+                                    
+                                    # Navigate back
+                                    if new_page_opened and new_page_obj and not new_page_obj.is_closed():
+                                        logger_instance.debug(f"🔙 Closing new tab and returning to search")
+                                        await new_page_obj.close()
+                                        await page.bring_to_front()
+                                    elif page_to_process == page:
+                                        logger_instance.debug(f"🔙 Navigating back to search page")
+                                        await page.go_back(wait_until='networkidle', timeout=30000)
+                                    
+                                    # Wait for table to be ready again
+                                    await page.wait_for_selector(COPASA_TABLE_BODY_SELECTOR, state="attached", timeout=10000)
+                                    await page.wait_for_timeout(2000)  # Brief pause between processes
+
+                            except PlaywrightTimeoutError:
+                                logger_instance.error(f"❌ Timeout clicking link for 'N° processo': {processo_num_text}")
+                            except Exception as e_click:
+                                logger_instance.error(f"❌ Could not click link for 'N° processo': {processo_num_text}. Error: {e_click}")
+                            finally:
+                                try:
+                                    page.context.remove_listener('page', handle_new_page)
+                                except:
+                                    pass  # Listener might already be removed
+                        else:
+                            logger_instance.warning(f"❌ No link found in 'N° processo' cell for: {processo_num_text}")
+                    # === END INTEGRATED LINK CLICKING ===
+                    
+            except Exception as row_proc_err:
+                logger_instance.error(f"Error processing row {row_idx}: {row_proc_err}", exc_info=True)
+
+        current_total_unique_rows = len(processed_row_signatures_this_scrape)
+        logger_instance.info(f"📊 Scroll {scroll_attempts + 1}/{COPASA_MAX_SCROLL_ATTEMPTS}: "
+                             f"DOM rows: {len(current_row_elements)}, "
+                             f"New processed: {new_qualifying_found_this_scroll}, "
+                             f"Total unique rows: {current_total_unique_rows}, "
+                             f"Total processed tenders: {len(processed_tenders)}")
+
+        if current_total_unique_rows == last_total_unique_rows:
+            stable_no_new_rows_iterations += 1
+        else:
+            stable_no_new_rows_iterations = 0
+
+        if stable_no_new_rows_iterations >= COPASA_MIN_STABLE_ITERATIONS_TO_FINISH:
+            logger_instance.info(f"✅ No new rows for {stable_no_new_rows_iterations} consecutive scrolls. Assuming all rows loaded.")
+            break
+        
+        last_total_unique_rows = current_total_unique_rows
+        scroll_attempts += 1
+        if scroll_attempts >= COPASA_MAX_SCROLL_ATTEMPTS:
+            logger_instance.warning(f"⚠️ Reached max scroll attempts ({COPASA_MAX_SCROLL_ATTEMPTS})")
+
+    logger_instance.info(f"🎉 === PROCESSING COMPLETE: {len(processed_tenders)} tenders successfully processed ====")
+    return processed_tenders
+
+async def handle_copasa_download_fixed(
     company_id: str,
-    url: str, 
     output_dir: str,
     keywords: List[str] = [],
     timeout: int = 1800,
     headless: bool = False
-) -> Dict:
-    """
-    Main async function to handle COPASA download process.
-    
-    Args:
-        company_id: ID of the company
-        url: URL to process
-        output_dir: Path to output directory
-        keywords: List of keywords to filter by
-        timeout: Timeout in seconds
-        headless: Whether to run browser in headless mode
-        
-    Returns:
-        Dictionary with the results in the required format
-    """
-    global logger  # Allow access to module-level logger
+) -> List[Dict]:
+    """FIXED VERSION: Main async function with integrated link clicking."""
+    global logger
     playwright = None
     browser = None
     context = None
@@ -850,13 +866,7 @@ async def handle_copasa_download(
     # Set up specialized logger for this run
     logger = setup_logging(output_dir, company_id)
     
-    # Initialize result with defaults
-    result = {
-        "success": False,
-        "company_id": company_id,
-        "new_tenders_processed": [],
-        "error_message": None
-    }
+    processed_tenders = []
     
     try:
         # Set up output directories
@@ -865,53 +875,58 @@ async def handle_copasa_download(
         # Load previously processed items
         processed_state = load_processed_state(output_dirs, company_id)
         
-        # Start Playwright and browser
+        # Log the keywords being used
+        logger.info(f"🔑 FIXED: STARTING WITH KEYWORDS: {keywords if keywords else 'None provided'}")
+        
+        # Initialize Playwright
         playwright = await async_playwright().start()
-        logger.info(f"Starting browser with headless={headless}")
-        
         browser = await playwright.chromium.launch(
-            headless=headless,
-            args=["--disable-web-security", "--disable-blink-features=AutomationControlled"]
+            headless=headless, 
+            args=["--disable-web-security"],
+            timeout=120000
         )
-        
         context = await browser.new_context(
-            accept_downloads=True,
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-            viewport={"width": 1280, "height": 800},
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36",
+            viewport={"width": 1366, "height": 768},
             ignore_https_errors=True
         )
-        
-        # Set default timeouts
-        context.set_default_timeout(60000)
-        context.set_default_navigation_timeout(90000)
+        context.set_default_timeout(timeout * 1000)
         
         page = await context.new_page()
         
-        # Process the search page and get processed tenders
-        processed_tenders = await process_search_page(
-            page, context, url, output_dirs, processed_state, keywords
+        # Process only the HO URL
+        target_url = "https://www2.copasa.com.br/PortalComprasPrd/#/pesquisa/oAno=2025&oModalidade=PREGAO_ELETRONICO&oEstagioSigla=HO"
+        logger.info(f"🔧 FIXED: Processing URL: {target_url}")
+        
+        # Process the search page with integrated clicking
+        processed_tenders = await process_search_page_with_integrated_clicking(
+            page=page,
+            context=context,
+            search_url=target_url,
+            output_dirs=output_dirs,
+            processed_state=processed_state,
+            keywords=keywords,
+            logger_instance=logger
         )
         
+        logger.info(f"🔧 FIXED: Found {len(processed_tenders)} qualifying tenders")
+        for tender in processed_tenders:
+            logger.info(f"  - {tender['tender_id']}: {tender['title'][:100]}...")
+        
+        # Save processed state
         if processed_tenders:
-            # Update state file with newly processed items
-            newly_processed_ids = {tender["tender_id"] for tender in processed_tenders}
-            updated_state = processed_state.union(newly_processed_ids)
-            save_processed_state(output_dirs, updated_state, company_id)
-            
-            # Update result with success info
-            result["success"] = True
-            result["new_tenders_processed"] = processed_tenders
-            logger.info(f"Successfully processed {len(processed_tenders)} new tenders.")
+            processed_ids = {tender['tender_id'] for tender in processed_tenders}
+            processed_state.update(processed_ids)
+            save_processed_state(output_dirs, processed_state, company_id)
+            logger.info(f"🎉 Successfully processed {len(processed_tenders)} tenders and saved state")
         else:
-            # Still a success if no errors, just no new items
-            result["success"] = True
-            logger.info(f"No new tenders found or processed from {url} in this run.")
-    
+            logger.warning(f"🔧 FIXED: No tenders processed - saving current state")
+            save_processed_state(output_dirs, processed_state, company_id)
+        
     except Exception as e:
-        error_message = f"Critical error in handle_copasa_download for {url}: {e}"
+        error_message = f"Critical error in fixed handler: {e}"
         logger.error(error_message, exc_info=True)
-        result["success"] = False
-        result["error_message"] = error_message
+        processed_tenders = []
     
     finally:
         # Clean up Playwright resources
@@ -927,88 +942,50 @@ async def handle_copasa_download(
             try: await playwright.stop()
             except Exception as e: logger.error(f"Error stopping Playwright: {e}")
         
-        logger.info("Playwright resources cleaned up.")
+        logger.info("🧹 Playwright resources cleaned up")
     
-    return result
+    return processed_tenders
 
 def run_handler(
     company_id: str,
     output_dir: str,
     keywords: List[str] = [],
-    notion_database_id: Optional[str] = None  # Not used directly but required by interface
-) -> Dict:
-    """
-    Main entry point for the handler that conforms to the standardized interface.
-    
-    Args:
-        company_id: ID of the company
-        output_dir: Path to output directory
-        keywords: List of keywords to filter by
-        notion_database_id: Notion database ID (not used directly but required by interface)
-        
-    Returns:
-        Dictionary with the results in the required format
-    """
-    # Set up basic logging until the async function sets up the specialized logger
+    notion_database_id: Optional[str] = None
+) -> List[Dict]:
+    """Main entry point for the fixed handler."""
     logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
     basic_logger = logging.getLogger("COPASAHandler")
     
-    basic_logger.info(f"Starting COPASA handler for company_id: {company_id}")
+    basic_logger.info(f"🔧 FIXED: Starting COPASA handler for company_id: {company_id}")
+    basic_logger.info(f"🔑 FIXED: Keywords passed to handler: {keywords}")
+    
+    # Ensure we have some default keywords if none provided
+    if not keywords:
+        keywords = ['medidores', 'polimero', 'hidrômetro', 'tubo', 'tubos', 'polietileno', 'PEAD']
+        basic_logger.warning(f"⚠️ No keywords provided, using defaults: {keywords}")
     
     try:
-        # Define a target URL - either from standard config or use default
-        # In a production system, this might come from an imported config
-        target_url = DEFAULT_TARGET_URL
-        
-        # Run the async function with asyncio
-        if sys.version_info >= (3, 7):
-            result = asyncio.run(
-                handle_copasa_download(
-                    company_id=company_id,
-                    url=target_url,
-                    output_dir=output_dir,
-                    keywords=keywords,
-                    timeout=DEFAULT_TIMEOUT,
-                    headless=True  # Use headless mode for production
-                )
+        result = asyncio.run(
+            handle_copasa_download_fixed(
+                company_id=company_id,
+                output_dir=output_dir,
+                keywords=keywords,
+                timeout=DEFAULT_TIMEOUT,
+                headless=False
             )
-        else:
-            # For Python 3.6 compatibility (just in case)
-            loop = asyncio.get_event_loop()
-            result = loop.run_until_complete(
-                handle_copasa_download(
-                    company_id=company_id,
-                    url=target_url,
-                    output_dir=output_dir,
-                    keywords=keywords,
-                    timeout=DEFAULT_TIMEOUT,
-                    headless=True
-                )
-            )
+        )
         
         return result
     
     except Exception as e:
         basic_logger.error(f"Critical error in run_handler for {company_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "company_id": company_id,
-            "new_tenders_processed": [],
-            "error_message": f"Critical error: {e}"
-        }
+        return []
 
 # --- CLI Execution (for testing) ---
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description='Download attachments from COPASA procurement portal.',
+        description='FIXED VERSION: COPASA Download Handler with integrated link clicking.',
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
-    )
-    
-    # Required arguments
-    parser.add_argument(
-        '--url',
-        required=True,
-        help='URL of the COPASA search results page to start scraping from'
     )
     
     parser.add_argument(
@@ -1017,72 +994,45 @@ if __name__ == "__main__":
         help='Base directory for saving downloaded files and logs'
     )
     
-    # Optional arguments
     parser.add_argument(
         '--company-id',
         default='COPASA',
-        help='Company identifier used for organizing output files and logs'
-    )
-    
-    parser.add_argument(
-        '--timeout',
-        type=int,
-        default=DEFAULT_TIMEOUT,
-        help='Timeout in seconds for browser operations'
-    )
-    
-    parser.add_argument(
-        '--headless',
-        action='store_true',
-        help='Run browser in headless mode (no GUI)'
+        help='Company identifier'
     )
     
     parser.add_argument(
         '--keywords',
         nargs='+',
-        default=[],
+        default=['medidores', 'polimero', 'hidrômetro', 'tubo', 'tubos', 'polietileno', 'PEAD'],
         help='Keywords to filter processes by (space-separated)'
     )
     
     args = parser.parse_args()
     
     try:
-        # For CLI testing, run the async function directly
-        if sys.version_info >= (3, 7):
-            result = asyncio.run(
-                handle_copasa_download(
-                    company_id=args.company_id,
-                    url=args.url,
-                    output_dir=args.output_dir,
-                    keywords=args.keywords,
-                    timeout=args.timeout,
-                    headless=args.headless
-                )
+        print(f"🔧 FIXED: Running with keywords: {args.keywords}")
+        print(f"🔧 FIXED: Processing HO URL only")
+
+        result = asyncio.run(
+            handle_copasa_download_fixed(
+                company_id=args.company_id,
+                output_dir=args.output_dir,
+                keywords=args.keywords,
+                timeout=DEFAULT_TIMEOUT,
+                headless=False
             )
-        else:
-            loop = asyncio.get_event_loop()
-            result = loop.run_until_complete(
-                handle_copasa_download(
-                    company_id=args.company_id,
-                    url=args.url,
-                    output_dir=args.output_dir,
-                    keywords=args.keywords,
-                    timeout=args.timeout,
-                    headless=args.headless
-                )
-            )
+        )
         
-        # Print the result as JSON for CLI output
-        print(json.dumps(result, indent=2))
+        print(f"🔧 FIXED: Result: Found {len(result)} qualifying tenders")
+        for tender in result:
+            print(f"  - {tender['tender_id']}: {tender['title']}")
         
-        # Exit with appropriate status code
-        sys.exit(0 if result.get('success', False) else 1)
+        sys.exit(0 if len(result) > 0 else 1)
         
     except KeyboardInterrupt:
         print("\nOperation cancelled by user.", file=sys.stderr)
         sys.exit(1)
     except Exception as e:
         print(f"\nError: {str(e)}", file=sys.stderr)
-        if hasattr(e, '__traceback__'):
-            traceback.print_exc()
+        traceback.print_exc()
         sys.exit(1)

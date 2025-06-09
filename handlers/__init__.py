@@ -11,6 +11,6 @@ COMPANY_HANDLER_MAP = {
     "SANEPAR": "handlers.dynamic_handler_SANEPAR",
     "COMPESA_ACOMP": "handlers.dynamic_handler_compesa_acompanhamento",
     "COMPESA_AVISO": "handlers.dynamic_handler_compesa_aviso",
-    "COPASA": "handlers.dynamic_handler_copasa",
+    "COPASA": "handlers.dynamic_handler_COPASA",
     # Add other mappings as needed
 }

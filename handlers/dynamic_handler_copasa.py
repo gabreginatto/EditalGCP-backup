@@ -949,15 +949,41 @@ async def handle_copasa_download_fixed(
 def run_handler(
     company_id: str,
     output_dir: str,
-    keywords: List[str] = [],
+    keywords: List[str] = None,  # Changed from [] to None for consistency
     notion_database_id: Optional[str] = None
-) -> List[Dict]:
-    """Main entry point for the fixed handler."""
+) -> Dict[str, Any]:  # ✅ Fixed return type
+    """
+    Main entry point for the COPASA download handler.
+    
+    Args:
+        company_id: Identifier for the company
+        output_dir: Base directory for all outputs
+        keywords: List of keywords to filter tenders
+        notion_database_id: Optional Notion database ID (not used by this handler)
+        
+    Returns:
+        Dictionary with standardized result structure:
+        {
+            "success": bool,
+            "company_id": str,
+            "new_tenders_processed": List[Dict],
+            "error_message": Optional[str]
+        }
+    """
+    # Set up logging
     logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
     basic_logger = logging.getLogger("COPASAHandler")
     
     basic_logger.info(f"🔧 FIXED: Starting COPASA handler for company_id: {company_id}")
     basic_logger.info(f"🔑 FIXED: Keywords passed to handler: {keywords}")
+    
+    # Initialize standardized response structure
+    result = {
+        "success": False,
+        "company_id": company_id,
+        "new_tenders_processed": [],
+        "error_message": None
+    }
     
     # Ensure we have some default keywords if none provided
     if not keywords:
@@ -965,21 +991,36 @@ def run_handler(
         basic_logger.warning(f"⚠️ No keywords provided, using defaults: {keywords}")
     
     try:
-        result = asyncio.run(
+        # Call the internal async handler
+        processed_tenders = asyncio.run(
             handle_copasa_download_fixed(
                 company_id=company_id,
                 output_dir=output_dir,
                 keywords=keywords,
                 timeout=DEFAULT_TIMEOUT,
-                headless=False
+                headless=False  # Can be made configurable
             )
         )
         
-        return result
-    
+        # ✅ Wrap the result in standardized structure
+        if processed_tenders:
+            result["success"] = True
+            result["new_tenders_processed"] = processed_tenders
+            basic_logger.info(f"✅ Successfully processed {len(processed_tenders)} tenders")
+        else:
+            result["success"] = True  # Still successful even if no new tenders found
+            result["new_tenders_processed"] = []
+            basic_logger.info("ℹ️ No new tenders found matching criteria")
+        
     except Exception as e:
-        basic_logger.error(f"Critical error in run_handler for {company_id}: {e}", exc_info=True)
-        return []
+        # ✅ Proper error handling with standardized structure
+        error_message = f"Critical error in COPASA handler: {str(e)}"
+        basic_logger.error(error_message, exc_info=True)
+        result["success"] = False
+        result["error_message"] = error_message
+    
+    # ✅ Always return standardized structure
+    return result
 
 # --- CLI Execution (for testing) ---
 if __name__ == "__main__":

@@ -393,6 +393,7 @@ class EditalAnalyzer:
     async def _consolidate_analyses(self, archive_path: str, results: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
         Consolidate multiple analysis results into a single comprehensive document.
+        IMPROVED: Now preserves detailed specifications from JSON data
         
         Args:
             archive_path: Path to the original archive file
@@ -411,8 +412,9 @@ class EditalAnalyzer:
             return None
         
         try:
-            # Prepare data for consolidation
+            # IMPROVEMENT: Collect both text and JSON data
             consolidated_input = []
+            all_json_data = []
             files_to_delete = []
             
             for i, result in enumerate(successful_results, 1):
@@ -420,18 +422,68 @@ class EditalAnalyzer:
                 file_path = result.get("analysis_file", "")
                 original_file = os.path.basename(result.get("original_file", f"document_{i}"))
                 
+                # NEW: Try to load JSON data from the corresponding JSON file
+                json_data = None
+                if file_path:
+                    # Look for corresponding JSON files and collect ALL of them
+                    json_files = [f for f in os.listdir(self.output_dir) if f.endswith('.json')]
+                    
+                    # Sort by modification time to get most recent first
+                    json_files_with_time = []
+                    for json_file in json_files:
+                        json_path = os.path.join(self.output_dir, json_file)
+                        mtime = os.path.getmtime(json_path)
+                        json_files_with_time.append((json_file, mtime))
+                    
+                    # Sort by modification time (newest first)
+                    json_files_with_time.sort(key=lambda x: x[1], reverse=True)
+                    
+                    # Load JSON files and find the one with the most detailed specifications
+                    best_json = None
+                    max_items = 0
+                    
+                    for json_file, _ in json_files_with_time:
+                        json_path = os.path.join(self.output_dir, json_file)
+                        try:
+                            with open(json_path, 'r', encoding='utf-8') as f:
+                                candidate_json = json.load(f)
+                                
+                                # Count items to find the most detailed JSON
+                                item_count = 0
+                                if candidate_json.get('lotes'):
+                                    for lote in candidate_json['lotes']:
+                                        if lote.get('items'):
+                                            item_count += len(lote['items'])
+                                
+                                if item_count > max_items:
+                                    max_items = item_count
+                                    best_json = candidate_json
+                                    logger.info(f"Found better JSON data in {json_file} with {item_count} items")
+                                
+                                # Always add to all_json_data for merging
+                                all_json_data.append(candidate_json)
+                                
+                        except Exception as e:
+                            logger.warning(f"Could not load JSON from {json_file}: {e}")
+                    
+                    json_data = best_json
+                
                 if analysis_text and file_path:
                     # Add to consolidation input
                     consolidated_input.append({
                         "file_name": original_file,
-                        "analysis": analysis_text
+                        "analysis": analysis_text,
+                        "json_data": json_data  # NEW: Include structured data
                     })
                     
                     # Add to files to delete after consolidation
                     files_to_delete.append(file_path)
             
-            # Generate consolidated analysis with Gemini
-            consolidated_text = await self._generate_consolidated_analysis(consolidated_input)
+            # IMPROVEMENT: Generate consolidated analysis using structured data
+            consolidated_text = await self._generate_improved_consolidated_analysis(
+                consolidated_input, 
+                all_json_data
+            )
             
             if not consolidated_text:
                 logger.error("Failed to generate consolidated analysis")
@@ -456,6 +508,29 @@ class EditalAnalyzer:
                 except Exception as e:
                     logger.warning(f"Failed to delete file {file_path}: {e}")
             
+            # PRODUCTION CLEANUP: Delete intermediate JSON files
+            try:
+                json_files = [f for f in os.listdir(self.output_dir) if f.endswith('.json')]
+                for json_file in json_files:
+                    json_path = os.path.join(self.output_dir, json_file)
+                    os.remove(json_path)
+                    logger.info(f"Deleted intermediate JSON file: {json_file}")
+            except Exception as e:
+                logger.warning(f"Failed to clean up JSON files: {e}")
+            
+            # PRODUCTION CLEANUP: Delete extracted PDF files
+            # Original ZIP saved to Google Drive provides permanent reference
+            try:
+                pdf_dir = os.path.join(os.path.dirname(archive_path), "pdfs")
+                if os.path.exists(pdf_dir):
+                    for pdf_file in os.listdir(pdf_dir):
+                        if archive_path.split('/')[-1].replace('.zip', '') in pdf_file:
+                            pdf_path = os.path.join(pdf_dir, pdf_file)
+                            os.remove(pdf_path)
+                            logger.info(f"Deleted extracted PDF: {pdf_file}")
+            except Exception as e:
+                logger.warning(f"Failed to clean up PDF files: {e}")
+            
             return {
                 "success": True,
                 "consolidated_file": consolidated_path,
@@ -468,6 +543,234 @@ class EditalAnalyzer:
             logger.error(traceback.format_exc())
             return None
     
+    async def _generate_improved_consolidated_analysis(self, analyses: List[Dict], all_json_data: List[Dict]) -> str:
+        """
+        IMPROVED: Generate consolidated analysis using structured JSON data to preserve specifications
+        
+        Args:
+            analyses: List of dictionaries with file_name, analysis text, and json_data
+            all_json_data: List of JSON data from individual analyses
+            
+        Returns:
+            Consolidated analysis text with proper specifications
+        """
+        if not analyses and not all_json_data:
+            return ""
+        
+        try:
+            logger.info(f"Generating improved consolidated analysis from {len(analyses)} documents with structured data...")
+            
+            # Merge JSON data to preserve detailed specifications
+            merged_data = self._merge_json_data(all_json_data)
+            
+            # Generate structured markdown using the merged data
+            consolidated_text = self._generate_structured_markdown(merged_data, analyses)
+            
+            logger.info("Successfully generated improved consolidated analysis with preserved specifications")
+            return consolidated_text
+            
+        except Exception as e:
+            logger.error(f"Error generating improved consolidated analysis: {e}")
+            logger.error(traceback.format_exc())
+            # Fallback to original method
+            return await self._generate_consolidated_analysis(analyses)
+    
+    def _merge_json_data(self, json_data_list: List[Dict]) -> Dict:
+        """Merge multiple JSON data objects, preserving detailed specifications"""
+        if not json_data_list:
+            return {}
+        
+        # Start with the first data object
+        merged = json_data_list[0].copy() if json_data_list else {}
+        
+        # Merge specifications and items from all documents
+        merged_specifications = {}
+        merged_items = {}
+        
+        for json_data in json_data_list:
+            # Merge technical specifications
+            if json_data.get('technical_specifications'):
+                merged_specifications.update(json_data['technical_specifications'])
+            
+            # Merge items from lotes, preserving detailed specifications
+            if json_data.get('lotes'):
+                for lote in json_data['lotes']:
+                    if lote.get('items'):
+                        for item in lote['items']:
+                            item_num = item.get('item_number')
+                            if item_num:
+                                # Keep the item with the most detailed specification
+                                existing_item = merged_items.get(item_num)
+                                item_spec = item.get('specifications') or ''
+                                existing_spec = existing_item.get('specifications') or '' if existing_item else ''
+                                
+                                # Ensure both are strings before length comparison
+                                item_spec_len = len(str(item_spec)) if item_spec else 0
+                                existing_spec_len = len(str(existing_spec)) if existing_spec else 0
+                                
+                                if not existing_item or item_spec_len > existing_spec_len:
+                                    merged_items[item_num] = item
+        
+        # Update merged data
+        merged['technical_specifications'] = merged_specifications
+        if merged_items:
+            merged['lotes'] = [{
+                'lote_number': '1',
+                'description': merged.get('object_description', ''),
+                'items': list(merged_items.values())
+            }]
+        
+        return merged
+    
+    def _generate_structured_markdown(self, merged_data: Dict, analyses: List[Dict]) -> str:
+        """Generate markdown report using structured data to preserve specifications"""
+        
+        md_content = []
+        
+        # Header
+        md_content.append("# 📋 ANÁLISE CONSOLIDADA DE LICITAÇÃO")
+        md_content.append("## Especificações Técnicas Preservadas")
+        md_content.append("")
+        
+        # Basic information
+        md_content.append("## 📊 INFORMAÇÕES BÁSICAS")
+        md_content.append(f"- **Processo:** {merged_data.get('processo_id', 'N/A')}")
+        md_content.append(f"- **Organização:** {merged_data.get('organization', 'N/A')}")
+        md_content.append(f"- **Cidade:** {merged_data.get('city', 'N/A')}")
+        md_content.append(f"- **Objeto:** {merged_data.get('object_description', 'N/A')}")
+        
+        if merged_data.get('opening_date'):
+            md_content.append(f"- **Data de Abertura:** {merged_data['opening_date']}")
+        if merged_data.get('proposal_deadline'):
+            md_content.append(f"- **Prazo para Propostas:** {merged_data['proposal_deadline']}")
+        if merged_data.get('estimated_total_value'):
+            md_content.append(f"- **Valor Estimado:** {merged_data['estimated_total_value']}")
+        
+        md_content.append("")
+        
+        # FINANCIAL INFORMATION - PRIORITY SECTION
+        if merged_data.get('financial_details') or merged_data.get('estimated_total_value'):
+            md_content.append("## 💰 INFORMAÇÕES FINANCEIRAS")
+            md_content.append("*Análise detalhada de valores encontrados nos documentos*")
+            md_content.append("")
+            
+            # Main estimated value
+            if merged_data.get('estimated_total_value'):
+                md_content.append(f"### 🎯 **VALOR PRINCIPAL ESTIMADO: {merged_data['estimated_total_value']}**")
+                md_content.append("")
+            
+            # Detailed financial breakdown
+            financial = merged_data.get('financial_details', {})
+            if financial:
+                if financial.get('budget_amount'):
+                    md_content.append(f"- **Valor do Orçamento:** {financial['budget_amount']}")
+                
+                if financial.get('total_amounts'):
+                    md_content.append("- **Valores Totais Encontrados:**")
+                    for amount in financial['total_amounts']:
+                        md_content.append(f"  - {amount}")
+                
+                if financial.get('unit_prices'):
+                    md_content.append("- **Preços Unitários:**")
+                    for price in financial['unit_prices']:
+                        md_content.append(f"  - {price}")
+                
+                if financial.get('currency'):
+                    md_content.append(f"- **Moeda(s):** {financial['currency']}")
+                
+                if financial.get('financial_source'):
+                    md_content.append(f"- **Fonte da Informação:** {financial['financial_source']}")
+                
+                if financial.get('budget_notes'):
+                    md_content.append(f"- **Observações:** {financial['budget_notes']}")
+            
+            # If no financial info found
+            if not merged_data.get('estimated_total_value') and not any(financial.values() if financial else []):
+                md_content.append("⚠️ **NENHUMA INFORMAÇÃO FINANCEIRA ESPECÍFICA ENCONTRADA**")
+                md_content.append("- Os documentos podem conter orçamento sigiloso")
+                md_content.append("- Valores podem estar em anexos não disponíveis")
+                md_content.append("- Recomenda-se consultar edital completo ou contatar órgão licitante")
+            
+            md_content.append("")
+        
+        # CRUCIAL: Detailed specifications table with REAL data
+        if merged_data.get('lotes') and merged_data['lotes'][0].get('items'):
+            md_content.append("## 🔧 ESPECIFICAÇÕES TÉCNICAS DETALHADAS")
+            md_content.append("*Especificações extraídas e preservadas dos documentos originais*")
+            md_content.append("")
+            md_content.append("| Item | Descrição | Especificação |")
+            md_content.append("|------|-----------|---------------|")
+            
+            # Sort items by item number
+            items = merged_data['lotes'][0]['items']
+            items_sorted = sorted(items, key=lambda x: int(x.get('item_number', '0')) if x.get('item_number', '').isdigit() else 999)
+            
+            for item in items_sorted:
+                item_num = item.get('item_number', '')
+                description = item.get('description', '')
+                specification = item.get('specifications', 'Não especificado')
+                
+                # Ensure we show actual specification data
+                if specification and specification != 'Não especificado':
+                    # Clean up the specification for table display
+                    specification = specification.replace('|', '\\|')  # Escape pipes for markdown
+                    if len(specification) > 200:
+                        specification = specification[:197] + "..."
+                else:
+                    specification = "A definir"
+                
+                md_content.append(f"| {item_num} | {description} | {specification} |")
+            
+            md_content.append("")
+        
+        # Additional technical specifications
+        if merged_data.get('technical_specifications'):
+            md_content.append("## 📋 ESPECIFICAÇÕES ADICIONAIS")
+            for key, value in merged_data['technical_specifications'].items():
+                md_content.append(f"- **{key.replace('_', ' ').title()}:** {value}")
+            md_content.append("")
+        
+        # Requirements
+        if merged_data.get('participation_requirements'):
+            md_content.append("## 📝 REQUISITOS PARA PARTICIPAÇÃO")
+            for req in merged_data['participation_requirements']:
+                md_content.append(f"- {req}")
+            md_content.append("")
+        
+        # Evaluation criteria
+        if merged_data.get('evaluation_criteria'):
+            md_content.append("## ⚖️ CRITÉRIOS DE JULGAMENTO")
+            for criteria in merged_data['evaluation_criteria']:
+                md_content.append(f"- {criteria}")
+            md_content.append("")
+        
+        # Contact info
+        if merged_data.get('contact_info') and any(merged_data['contact_info'].values()):
+            md_content.append("## 📞 INFORMAÇÕES DE CONTATO")
+            contact = merged_data['contact_info']
+            if contact.get('phone'):
+                md_content.append(f"- **Telefone:** {contact['phone']}")
+            if contact.get('email'):
+                md_content.append(f"- **Email:** {contact['email']}")
+            if contact.get('website'):
+                md_content.append(f"- **Website:** {contact['website']}")
+            if contact.get('address'):
+                md_content.append(f"- **Endereço:** {contact['address']}")
+            md_content.append("")
+        
+        # Documents analyzed
+        md_content.append("## 📄 DOCUMENTOS ANALISADOS")
+        for analysis in analyses:
+            md_content.append(f"- {analysis.get('file_name', 'Documento')}")
+        md_content.append("")
+        
+        # Footer
+        md_content.append("---")
+        md_content.append("*Análise consolidada com especificações técnicas preservadas*")
+        md_content.append("*Gerada automaticamente pelo EditalAnalyzer com Gemini 2.0 Flash*")
+        
+        return '\n'.join(md_content)
+
     async def _generate_consolidated_analysis(self, analyses: List[Dict[str, str]]) -> str:
         """
         Use Gemini to generate a consolidated analysis from multiple individual analyses.
@@ -782,9 +1085,9 @@ class EditalAnalyzer:
         try:
             logger.info(f"Analyzing text with Gemini model: {self.model_id}...")
             
-            # Enhanced structured prompt for comprehensive data extraction
+            # Enhanced structured prompt for comprehensive data extraction with financial focus
             prompt = """
-            TAREFA: Analisar documento de licitação/processo e extrair informações estruturadas em formato JSON.
+            TAREFA: Analisar documento de licitação/processo e extrair informações estruturadas em formato JSON com FOCO ESPECIAL EM VALORES FINANCEIROS.
 
             INSTRUÇÕES IMPORTANTES:
             1. Procure informações em TODO o documento, incluindo anexos, termos de referência, editais, atas, etc.
@@ -792,6 +1095,14 @@ class EditalAnalyzer:
             3. Se encontrar múltiplos lotes, organize-os separadamente
             4. Para valores monetários, mantenha o formato original (R$ X.XXX,XX)
             5. Para datas, use formato DD/MM/AAAA quando possível
+
+            ⚠️ ATENÇÃO ESPECIAL PARA VALORES FINANCEIROS:
+            - Procure ATENTAMENTE por qualquer valor em R$ (Real) ou US$ (Dólar) em TODO o documento
+            - Valores podem aparecer como: R$ 1.000,00 | R$ 1000,00 | 1.000,00 reais | mil reais | US$ 500.00
+            - Verifique seções como: orçamento, planilha de custos, valor estimado, preço máximo, dotação orçamentária
+            - Identifique se é valor UNITÁRIO, TOTAL, POR LOTE, ou GLOBAL do processo
+            - Inclua valores de garantia, seguros, multas se mencionados
+            - Se não encontrar valores explícitos, procure por termos como "conforme orçamento anexo", "valor a ser definido", "sigilo orçamentário"
 
             RETORNE UM JSON VÁLIDO com a seguinte estrutura:
             {
@@ -801,7 +1112,15 @@ class EditalAnalyzer:
               "object_description": "string - objeto da licitação",
               "opening_date": "string - data de abertura (DD/MM/AAAA)",
               "proposal_deadline": "string - prazo para propostas (DD/MM/AAAA)",
-              "estimated_total_value": "string - valor total estimado",
+              "estimated_total_value": "string - valor total estimado (OBRIGATÓRIO: procure intensivamente por valores em R$ ou US$)",
+              "financial_details": {
+                "budget_amount": "string - valor do orçamento se encontrado",
+                "unit_prices": ["array de valores unitários encontrados"],
+                "total_amounts": ["array de valores totais por lote ou global"],
+                "currency": "string - moeda (R$ ou US$ ou ambas)",
+                "financial_source": "string - onde foi encontrada a informação financeira (ex: planilha anexa, orçamento detalhado)",
+                "budget_notes": "string - observações sobre sigilo, estimativas, etc."
+              },
               "participation_requirements": [
                 "string - requisito 1",
                 "string - requisito 2"

@@ -31,6 +31,14 @@ Each handler implements a standardized `run_handler()` function with consistent 
 - **`gdrive_utils.py`**: Google Drive integration for file uploads and sharing
 - **`notion_utils.py`**: Notion API integration for tender page creation
 
+#### 🧠 AI Analysis System (`analyzers/`)
+- **`edital_analyzer.py`**: Gemini 2.0 Flash-powered document analysis
+- **Comprehensive Analysis**: Extract structured data from procurement documents
+- **Financial Focus**: Intensive search for R$ and US$ values across all documents
+- **Technical Specifications**: Preserve detailed technical requirements and specifications
+- **Multi-Document Support**: Process ZIP archives with multiple PDFs
+- **Production Optimized**: Automatic cleanup of intermediate files
+
 #### ⚙️ Configuration (`config/app_config.py`)
 - Company-specific settings including target URLs, Google Drive folders, and Notion databases
 - Centralized configuration mapping via `COMPANY_CONFIG`
@@ -67,6 +75,27 @@ python -m handlers --company-id COPASA --output-dir ./test_output --keywords "ed
 python handlers/dynamic_handler_COPASA.py --output-dir ./test_copasa_output --keywords "edital"
 ```
 
+### AI Document Analysis
+
+```bash
+# Test document analyzer with ZIP file
+python analyzers/edital_analyzer.py
+
+# Test with specific file
+python -c "
+import asyncio
+from analyzers.edital_analyzer import EditalAnalyzer
+
+async def test():
+    analyzer = EditalAnalyzer('your-gcp-project-id')
+    await analyzer.initialize()
+    result = await analyzer.analyze_file('/path/to/tender.zip')
+    print(result)
+
+asyncio.run(test())
+"
+```
+
 ### Docker Operations
 
 ```bash
@@ -83,6 +112,13 @@ Required environment variables:
 - `FLASK_APP_SECURITY_TOKEN`: Authentication token for webhook endpoint
 - `NOTION_TOKEN`: Notion API token for database operations
 - `GDRIVE_SA_KEY_PATH`: Path to Google Drive service account key file
+- `GOOGLE_CLOUD_PROJECT_ID`: Google Cloud Project ID for Vertex AI/Gemini integration
+
+### AI Analysis Setup
+For document analysis capabilities:
+1. Set up Google Cloud Vertex AI with Gemini 2.0 Flash model access
+2. Configure service account credentials for Vertex AI
+3. Ensure proper IAM permissions for AI Platform API
 
 ## 📁 File Organization
 
@@ -154,6 +190,15 @@ When creating new handlers, ensure:
 | SANEPAR | `dynamic_handler_SANEPAR.py` | ✅ Active | ASP.NET form handling |
 
 ## 🔧 Recent Improvements
+
+### AI Document Analysis System (NEW)
+- **🧠 Gemini 2.0 Flash Integration**: Advanced AI-powered document analysis
+- **💰 Financial Focus**: Intensive search for R$ and US$ values in all document sections
+- **📋 Technical Specifications**: Preserves detailed technical requirements from complex documents
+- **📄 Multi-Document Processing**: Handles ZIP archives with multiple PDFs (editals, annexos, planilhas)
+- **🔄 Production Optimization**: Automatic cleanup of intermediate files (JSON, PDFs)
+- **📊 Structured Output**: Comprehensive markdown reports with financial and technical data
+- **💾 Cost Effective**: ~$0.029 per processo analysis with Gemini 2.0 Flash
 
 ### CAGECE Handler Optimization
 - **Calendar Speed**: Reduced from 60+ seconds to 1-2 seconds

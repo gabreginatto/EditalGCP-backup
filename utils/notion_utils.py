@@ -2,6 +2,7 @@ import os
 import requests
 import json
 from datetime import datetime
+import re
 
 NOTION_API_URL = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
@@ -91,11 +92,13 @@ def create_tender_page(
     ai_summary: str | None = None,
     status: str = "Novo", # Default status
     company_id: str | None = None,
-    gdrive_link: str | None = None, 
+    gdrive_link: str | None = None,
+    analysis_data: dict | None = None,  # NEW: AI analyzer output
+    markdown_gdrive_link: str | None = None,  # NEW: Markdown analysis in Google Drive
     additional_properties: dict | None = None
 ) -> dict:
     """
-    Creates a new page in a Notion database for a tender.
+    Creates a new page in a Notion database for a tender with AI analysis integration.
 
     Args:
         database_id: The ID of the Notion database where the page will be created.
@@ -105,8 +108,10 @@ def create_tender_page(
         downloaded_zip_path: Local path to the downloaded ZIP file (kept for potential future use, not directly sent to Notion).
         ai_summary: AI-generated summary of the tender document.
         status: The current status of the tender (e.g., 'Novo', 'Em Análise', 'Arquivado').
-        company_id: The ID of the company associated with the tender.
-        gdrive_link: The shareable Google Drive link for the tender documents.
+        company_id: The ID of the company associated with the tender (kept for compatibility).
+        gdrive_link: The shareable Google Drive link for the tender ZIP documents.
+        analysis_data: Parsed JSON data from AI analyzer with processo details.
+        markdown_gdrive_link: Google Drive link to the comprehensive markdown analysis.
         additional_properties: A dictionary of other properties to set, with keys as Notion property names
                                and values as their corresponding Notion property objects.
                                Example: {"Número Processo": {"rich_text": [{"text": {"content": "12345"}}]}}
@@ -122,22 +127,77 @@ def create_tender_page(
     url = f"{NOTION_API_URL}/pages"
 
     properties = {
-        "ID Licitação": {"title": [{"text": {"content": tender_id}}]}, 
+        "Name": {"title": [{"text": {"content": tender_id}}]}, 
         "Título (Objeto)": {"rich_text": [{"text": {"content": title}}]}, 
         "URL Fonte": {"url": source_url},
-        "Status": {"select": {"name": status}},
+        "Status": {"rich_text": [{"text": {"content": status}}]},
         "Data Descoberta": {"date": {"start": datetime.utcnow().isoformat()}},
     }
+
+    # Add AI analysis data if available
+    if analysis_data:
+        # Financial information
+        if analysis_data.get("estimated_total_value"):
+            properties["Valor da Licitação"] = {
+                "rich_text": [{"text": {"content": analysis_data["estimated_total_value"]}}]
+            }
+        
+        # Process information
+        if analysis_data.get("opening_date"):
+            properties["Data de Abertura"] = {
+                "date": {"start": _convert_to_iso_date(analysis_data["opening_date"])}
+            }
+        
+        if analysis_data.get("proposal_deadline"):
+            properties["Prazo Propostas"] = {
+                "date": {"start": _convert_to_iso_date(analysis_data["proposal_deadline"])}
+            }
+        
+        if analysis_data.get("city"):
+            properties["Município"] = {"rich_text": [{"text": {"content": analysis_data["city"]}}]}
+        
+        if analysis_data.get("processo_id"):
+            properties["Processo/Edital"] = {
+                "rich_text": [{"text": {"content": analysis_data["processo_id"]}}]
+            }
+        
+        # Technical information
+        if analysis_data.get("evaluation_criteria"):
+            criteria_text = ", ".join(analysis_data["evaluation_criteria"])
+            properties["Critério Julgamento"] = {"rich_text": [{"text": {"content": criteria_text}}]}
+        
+        # Count items from lotes
+        total_items = 0
+        if analysis_data.get("lotes"):
+            for lote in analysis_data["lotes"]:
+                if lote.get("items"):
+                    total_items += len(lote["items"])
+        if total_items > 0:
+            properties["Total de Itens"] = {"number": total_items}
+        
+        # Documents analyzed
+        if analysis_data.get("documents_analyzed"):
+            docs_text = " | ".join(analysis_data["documents_analyzed"])
+            properties["Docs Analisados"] = {
+                "rich_text": [{"text": {"content": docs_text}}]
+            }
+        
+        # Mark as AI analyzed
+        properties["Analisado por IA"] = {"rich_text": [{"text": {"content": "Sim"}}]}
 
     if company_id:
         properties["Empresa (ID)"] = {"rich_text": [{"text": {"content": company_id}}]} 
     
-    if ai_summary:
-        summary_content = ai_summary[:2000] # Notion API limit
-        properties["Resumo AI"] = {"rich_text": [{"text": {"content": summary_content}}]} 
+    # Enhanced AI summary with markdown preview and links
+    if ai_summary or analysis_data:
+        summary_content = _generate_enhanced_summary(ai_summary, analysis_data, markdown_gdrive_link)
+        properties["Resumo AI"] = {"rich_text": [{"text": {"content": summary_content[:2000]}}]}
 
     if gdrive_link:
-        properties["Link Drive"] = {"url": gdrive_link} 
+        properties["Link Drive"] = {"url": gdrive_link}
+    
+    if markdown_gdrive_link:
+        properties["Link Análise"] = {"url": markdown_gdrive_link}
 
     if additional_properties:
         properties.update(additional_properties)
@@ -163,6 +223,68 @@ def create_tender_page(
         ) from e
     except json.JSONDecodeError as e:
         raise NotionAPIError(f"Failed to parse JSON response when creating Notion page for tender {tender_id}. Response text: {response.text}") from e
+
+
+def _convert_to_iso_date(date_str: str) -> str:
+    """Convert Brazilian date format to ISO format for Notion."""
+    if not date_str:
+        return ""
+    
+    # Try different date formats
+    date_formats = [
+        '%d/%m/%Y',      # 25/06/2025
+        '%d-%m-%Y',      # 25-06-2025
+        '%d.%m.%Y',      # 25.06.2025
+        '%d/%m/%y',      # 25/06/25
+        '%d-%m-%y',      # 25-06-25
+        '%d.%m.%y',      # 25.06.25
+        '%Y-%m-%d',      # 2025-06-25 (ISO already)
+    ]
+    
+    for date_format in date_formats:
+        try:
+            parsed_date = datetime.strptime(date_str.strip(), date_format)
+            return parsed_date.strftime('%Y-%m-%d')
+        except ValueError:
+            continue
+    
+    # If no format works, return empty string
+    return ""
+
+
+def _generate_enhanced_summary(ai_summary: str | None, analysis_data: dict | None, markdown_link: str | None) -> str:
+    """Generate enhanced summary with key info and links."""
+    summary_parts = []
+    
+    # Add existing AI summary if available
+    if ai_summary:
+        summary_parts.append(ai_summary)
+    
+    # Add key analysis data
+    if analysis_data:
+        key_info = []
+        
+        if analysis_data.get("estimated_total_value"):
+            key_info.append(f"💰 Valor: {analysis_data['estimated_total_value']}")
+        
+        if analysis_data.get("opening_date"):
+            key_info.append(f"📅 Abertura: {analysis_data['opening_date']}")
+        
+        if analysis_data.get("city"):
+            key_info.append(f"🌍 Município: {analysis_data['city']}")
+        
+        if analysis_data.get("lotes"):
+            total_items = sum(len(lote.get("items", [])) for lote in analysis_data["lotes"])
+            key_info.append(f"📦 Itens: {total_items}")
+        
+        if key_info:
+            summary_parts.append("🔍 INFORMAÇÕES PRINCIPAIS:\n" + "\n".join(key_info))
+    
+    # Add link to full analysis
+    if markdown_link:
+        summary_parts.append(f"📋 Análise completa: {markdown_link}")
+    
+    return "\n\n".join(summary_parts)
 
 
 if __name__ == '__main__':

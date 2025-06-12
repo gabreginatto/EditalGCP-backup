@@ -23,6 +23,9 @@ test_*_output/
 test_*_results/
 downloads/
 
+# Test output directories
+test_Sanepar_output/
+
 # Temporary files
 temp/
 *.log

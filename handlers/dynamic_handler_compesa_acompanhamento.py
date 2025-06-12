@@ -42,6 +42,9 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Set, Optional, Any, Union
 
+# Default keywords for searching
+DEFAULT_KEYWORDS = ['tubo', 'polietileno', 'PEAD', 'polimero', 'PAM', 'hidrômetro', 'medidor']
+
 # Import Playwright components
 try:
     from playwright.async_api import (
@@ -118,7 +121,8 @@ class PolimeroSearchDownloader:
         root_logger.addHandler(console_handler)
 
         logging.info(f"Logging configured for {self.company_id}. Log file: {log_filepath}")
-def _setup_directories(self):
+
+    def _setup_directories(self):
         """Create necessary directories for downloads and debug info."""
         try:
             for dir_path in [self.download_dir, self.debug_dir, self.logs_dir, self.archives_dir]:
@@ -173,7 +177,7 @@ def _setup_directories(self):
 
             # Launch browser
             browser = await playwright.chromium.launch(
-                headless=True,  # Set to True for production, False for testing
+                headless=False,  # Set to False for visual debugging
                 slow_mo=250
             )
             logging.info("Browser launched successfully")
@@ -368,19 +372,87 @@ def _setup_directories(self):
                         # Prepare source URL (for tender info)
                         source_url = self.target_url  # Base URL as a fallback
 
-                        # Find and click download button
-                        button_locator = cells.first.locator('button')
-                        
-                        # Attempt download
+                        # Find and click the green download arrow in the ANEXOS column
                         logging.info(f"Attempting download for {licitacao_code}")
                         download_successful = False
                         download_path = ""
                         zip_path = ""
                         
                         try:
-                            async with page.expect_download(timeout=30000) as download_info:
-                                await button_locator.click(timeout=10000)
-                                logging.info(f"Button clicked for {licitacao_code}")
+                            # The download button is in the first cell (ANEXOS column)
+                            anexos_cell = cells.first
+                            
+                            # Try multiple selectors for the green download arrow
+                            download_selectors = [
+                                'img[src*="download"]',
+                                'img[src*="arrow"]', 
+                                'img[src*="seta"]',
+                                'img[title*="Download"]',
+                                'img[title*="Baixar"]',
+                                'a img',
+                                'button img',
+                                'img[onclick]',
+                                'a[onclick]',
+                                'button[onclick]',
+                                '.download',
+                                '[onclick*="download"]',
+                                '[onclick*="Download"]',
+                                'img'  # fallback to any image in the cell
+                            ]
+                            
+                            download_element = None
+                            used_selector = None
+                            
+                            # Try each selector until we find a clickable element
+                            for selector in download_selectors:
+                                try:
+                                    potential_elements = anexos_cell.locator(selector)
+                                    element_count = await potential_elements.count()
+                                    
+                                    if element_count > 0:
+                                        logging.debug(f"Found {element_count} element(s) with selector '{selector}' for {licitacao_code}")
+                                        
+                                        # Try to get element attributes for debugging
+                                        first_element = potential_elements.first
+                                        try:
+                                            src = await first_element.get_attribute('src', timeout=1000)
+                                            onclick = await first_element.get_attribute('onclick', timeout=1000) 
+                                            title = await first_element.get_attribute('title', timeout=1000)
+                                            tag_name = await first_element.evaluate('el => el.tagName', timeout=1000)
+                                            logging.debug(f"Element info - Tag: {tag_name}, Src: {src}, Onclick: {onclick}, Title: {title}")
+                                        except:
+                                            pass
+                                        
+                                        download_element = first_element
+                                        used_selector = selector
+                                        break
+                                        
+                                except Exception as selector_err:
+                                    logging.debug(f"Selector '{selector}' failed: {selector_err}")
+                                    continue
+                            
+                            if not download_element:
+                                logging.error(f"Could not find download button in ANEXOS cell for {licitacao_code}")
+                                
+                                # Save HTML for debugging
+                                try:
+                                    cell_html = await anexos_cell.inner_html()
+                                    debug_filename = f"debug_anexos_cell_{licitacao_code.replace('/', '_')}.html"
+                                    debug_filepath = os.path.join(self.debug_dir, debug_filename)
+                                    with open(debug_filepath, 'w', encoding='utf-8') as f:
+                                        f.write(cell_html)
+                                    logging.info(f"Saved ANEXOS cell HTML for debugging: {debug_filepath}")
+                                except Exception as debug_err:
+                                    logging.warning(f"Could not save debug HTML: {debug_err}")
+                                
+                                continue
+                            
+                            logging.info(f"Found download element using selector '{used_selector}' for {licitacao_code}")
+                            
+                            # Attempt the download
+                            async with content_frame.page.expect_download(timeout=30000) as download_info:
+                                await download_element.click(timeout=10000)
+                                logging.info(f"Download button clicked for {licitacao_code}")
                                 
                             download = await download_info.value
                             sanitized_code = "".join(c if c.isalnum() or c in '-_' else '_' for c in licitacao_code)
@@ -502,7 +574,7 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
     """
     if not keywords:
         # Default keywords if none provided
-        keywords = ['tubo', 'polietileno', 'PEAD', 'polimero', 'PAM', 'hidrômetro', 'medidor']
+        keywords = DEFAULT_KEYWORDS
     
     error_message = None
     downloader = PolimeroSearchDownloader(company_id, output_dir)
@@ -536,7 +608,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="COMPESA ACOMPANHAMENTO Download Handler")
     parser.add_argument("--output-dir", required=True, help="Base output directory")
     parser.add_argument("--company-id", default="COMPESA_ACOMPANHAMENTO", help="Company ID")
-    parser.add_argument("--keywords", nargs="+", help="Keywords to search for")
+    parser.add_argument("--keywords", nargs="+", default=DEFAULT_KEYWORDS, help="Keywords to search for")
     
     args = parser.parse_args()
     
@@ -547,4 +619,3 @@ if __name__ == "__main__":
     )
     
     print(json.dumps(result, indent=2))
-                

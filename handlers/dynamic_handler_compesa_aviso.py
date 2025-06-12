@@ -1391,13 +1391,14 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
     
     return newly_processed_in_this_run, processed_tenders
 
-async def _async_run_handler(company_id: str, output_dir: str, keywords: List[str], logger: logging.Logger) -> Dict[str, Any]:
+async def _async_run_handler(company_id: str, output_dir: str, keywords: List[str], logger: logging.Logger, headless: bool = True) -> Dict[str, Any]:
     """
     Internal async function to handle the Playwright workflow.
     
     Returns:
         Dict with standardized result format
     """
+    print(f"ASYNC_RUN_HANDLER ENTRY: headless={headless}, type={type(headless)}")
     playwright = None
     browser = None
     context = None
@@ -1414,7 +1415,6 @@ async def _async_run_handler(company_id: str, output_dir: str, keywords: List[st
 
         # Initialize Playwright
         playwright = await async_playwright().start()
-        headless = True  # Set to True in production
         logger.info(f"Starting browser with headless={headless}")
         
         browser = await playwright.chromium.launch(
@@ -1483,7 +1483,7 @@ async def _async_run_handler(company_id: str, output_dir: str, keywords: List[st
     
     return result
 
-def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, notion_database_id: str = None) -> Dict[str, Any]:
+def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, notion_database_id: str = None, headless: bool = True) -> Dict[str, Any]:
     """
     Main entry point for the Compesa download handler.
     
@@ -1492,6 +1492,7 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, no
         output_dir: Base directory for all outputs (logs, archives, temp files)
         keywords: List of keywords to search for in procurement documents
         notion_database_id: Optional Notion database ID (not used in this handler)
+        headless: Run browser in headless mode (default: True). Use --headless False to run with UI.
         
     Returns:
         Dict with standardized result format:
@@ -1510,6 +1511,7 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, no
         }
     """
     # Set up logging
+    print(f"RUN_HANDLER ENTRY: headless={headless}, type={type(headless)}")
     logger = setup_logging(output_dir)
     logger.info(f"Starting run_handler for company_id={company_id}, output_dir={output_dir}")
     
@@ -1522,7 +1524,7 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, no
     
     # Run the async function using asyncio.run
     try:
-        result = asyncio.run(_async_run_handler(company_id, output_dir, keywords, logger))
+        result = asyncio.run(_async_run_handler(company_id, output_dir, keywords, logger, headless=headless))
         logger.info(f"Handler completed with success={result['success']}, tenders processed={len(result['new_tenders_processed'])}")
         return result
     except Exception as e:
@@ -1542,15 +1544,18 @@ if __name__ == "__main__":
     parser.add_argument("--company-id", default="COMPESA_AVISO", help="Company ID")
     parser.add_argument("--output-dir", required=True, help="Base output directory")
     parser.add_argument("--keywords", nargs="+", default=DEFAULT_KEYWORDS, help="List of keywords to search for")
-    parser.add_argument("--notion-database-id", help="Optional Notion database ID")
+    parser.add_argument('--notion-database-id', type=str, default=None, help='Optional Notion Database ID for integration.')
+    parser.add_argument('--headless', type=lambda x: (str(x).lower() == 'true'), default=True, help='Run browser in headless mode (default: True). Use --headless False to run with UI.')
     
     args = parser.parse_args()
+    print(f"CLI PARSED ARGS: headless={args.headless}, type={type(args.headless)}")
     
     result = run_handler(
         company_id=args.company_id,
         output_dir=args.output_dir,
         keywords=args.keywords,
-        notion_database_id=args.notion_database_id
+        notion_database_id=args.notion_database_id,
+        headless=args.headless
     )
     
     # Print JSON result for CLI use

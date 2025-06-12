@@ -1,0 +1,184 @@
+# EditalGCP - Brazilian Procurement Document Automation System
+
+EditalGCP is a comprehensive tender/procurement document scraping and analysis system that automates the collection, processing, and organization of public procurement documents from Brazilian water and sanitation companies.
+
+## 🚀 Overview
+
+This system uses a Flask web application with Playwright-based handlers to scrape documents, analyze them, and integrate with Google Drive and Notion for storage and tracking. It currently supports 7 major Brazilian water and sanitation companies with automated procurement document collection.
+
+## 🏗️ Architecture
+
+### Core Components
+
+#### 🌐 Flask Web Application (`app/main.py`)
+- **Webhook Endpoint**: `/webhook/trigger-handler` for external triggers
+- **Workflow Orchestration**: Handler execution → Document analysis → Cloud storage → Notion integration
+- **Authentication**: Secure via `X-Auth-Token` header
+
+#### 🤖 Handler System (`handlers/`)
+Company-specific scrapers using Playwright for browser automation:
+- **CAGECE** - Companhia de Água e Esgoto do Ceará
+- **CESAN** - Companhia Espírito Santense de Saneamento
+- **COMPESA** - Companhia Pernambucana de Saneamento (Acompanhamento + Aviso)
+- **COPASA** - Companhia de Saneamento de Minas Gerais
+- **SANEAGO** - Saneamento de Goiás S.A.
+- **SANEPAR** - Companhia de Saneamento do Paraná
+
+Each handler implements a standardized `run_handler()` function with consistent interface and returns structured tender data.
+
+#### 🛠️ Utility Modules (`utils/`)
+- **`common_utils.py`**: Temporary directory management and file operations
+- **`gdrive_utils.py`**: Google Drive integration for file uploads and sharing
+- **`notion_utils.py`**: Notion API integration for tender page creation
+
+#### ⚙️ Configuration (`config/app_config.py`)
+- Company-specific settings including target URLs, Google Drive folders, and Notion databases
+- Centralized configuration mapping via `COMPANY_CONFIG`
+
+## 🔧 Development Commands
+
+### Running the Application
+
+```bash
+# Local development
+python app/main.py
+
+# Production with Gunicorn
+gunicorn --bind 0.0.0.0:8080 app.main:app --timeout 900
+```
+
+### Running Tests
+
+```bash
+# Run unit tests
+pytest tests/
+
+# Run specific test
+pytest tests/unit/test_main_app.py
+```
+
+### Handler Development and Testing
+
+```bash
+# Test individual handler via dispatcher
+python -m handlers --company-id COPASA --output-dir ./test_output --keywords "edital" "licitacao"
+
+# Direct handler testing (example)
+python handlers/dynamic_handler_COPASA.py --output-dir ./test_copasa_output --keywords "edital"
+```
+
+### Docker Operations
+
+```bash
+# Build image
+docker build -t edital-gcp .
+
+# Run container
+docker run -p 8080:8080 edital-gcp
+```
+
+## 🌍 Environment Variables
+
+Required environment variables:
+- `FLASK_APP_SECURITY_TOKEN`: Authentication token for webhook endpoint
+- `NOTION_TOKEN`: Notion API token for database operations
+- `GDRIVE_SA_KEY_PATH`: Path to Google Drive service account key file
+
+## 📁 File Organization
+
+The system maintains organized output directories:
+- `archives/`: Downloaded ZIP files and extracted contents
+- `logs/`: Handler execution logs with timestamps
+- `screenshots/`: Browser screenshots for debugging
+- `temp/`: Temporary files during processing
+- `processed_*.json`: State files tracking processed items
+
+## 🔌 Handler Interface Requirements
+
+When creating new handlers, ensure:
+1. Implement `run_handler()` with the standard signature:
+   ```python
+   def run_handler(company_id: str, output_dir: str, keywords: List[str], 
+                   notion_database_id: Optional[str] = None) -> Dict[str, Any]
+   ```
+2. Return list of tender dictionaries with required fields:
+   ```python
+   {
+       "success": bool,
+       "company_id": str,
+       "new_tenders_processed": [
+           {
+               "tender_id": str,
+               "title": str,
+               "downloaded_zip_path": str,
+               "source_url": str
+           }
+       ],
+       "error_message": Optional[str]
+   }
+   ```
+3. Save files to provided `output_dir` with proper subdirectory structure
+4. Use consistent logging format with timestamps
+5. Handle errors gracefully and return appropriate status
+6. Implement JSON-based processed IDs tracking for deduplication
+
+## 🚀 Key Features
+
+### Advanced Web Scraping
+- **Playwright Integration**: Robust browser automation with headless/UI modes
+- **Calendar Navigation**: Optimized date selection (CAGECE handler supports 1-2 second calendar interaction)
+- **Dual Page Support**: Handles both Licitacao.seam (radio-based) and Publicacao.seam (checkbox-based) pages
+- **Error Recovery**: Comprehensive error handling and retry mechanisms
+
+### Document Processing
+- **Intelligent Downloads**: Automatic file detection and download management
+- **ZIP Archive Creation**: Organized document packaging with company prefixes
+- **Deduplication**: JSON-based processed IDs tracking prevents reprocessing
+- **File Management**: Temporary directory cleanup and organized output structure
+
+### Integration Capabilities
+- **Google Drive**: Automated file uploads and sharing
+- **Notion**: Database integration for tender tracking
+- **Webhook Support**: External trigger capabilities for CI/CD integration
+
+## 📊 Supported Companies
+
+| Company | Handler | Status | Special Features |
+|---------|---------|--------|------------------|
+| CAGECE | `dynamic_handler_CAGECE.py` | ✅ Active | Calendar optimization, dual page support |
+| CESAN | `dynamic_handler_CESAN.py` | ✅ Active | - |
+| COMPESA | `dynamic_handler_COMPESA_acompanhamento.py` | ✅ Active | - |
+| COMPESA | `dynamic_handler_COMPESA_aviso.py` | ✅ Active | Multi-step popup handling |
+| COPASA | `dynamic_handler_COPASA.py` | ✅ Active | Anexos-only processing |
+| SANEAGO | `dynamic_handler_SANEAGO.py` | ✅ Active | Multi-keyword search |
+| SANEPAR | `dynamic_handler_SANEPAR.py` | ✅ Active | ASP.NET form handling |
+
+## 🔧 Recent Improvements
+
+### CAGECE Handler Optimization
+- **Calendar Speed**: Reduced from 60+ seconds to 1-2 seconds
+- **Dual Page Support**: Both Licitacao.seam and Publicacao.seam pages
+- **CSS Selector Fixes**: Proper handling of dynamic IDs with colons
+- **Download Patterns**: Click-download-unselect pattern for Publicacao pages
+
+### Universal Improvements
+- **Processed IDs Tracking**: All 7 handlers implement complete JSON-based deduplication
+- **Error Handling**: Robust timeout management and recovery mechanisms
+- **Output Organization**: Standardized directory structure across all handlers
+
+## 🛠️ Contributing
+
+1. Follow the existing handler pattern for new company integrations
+2. Implement proper logging and error handling
+3. Use the standardized return format
+4. Include processed IDs tracking
+5. Test with both headless and UI modes
+6. Document any special requirements or features
+
+## 📝 License
+
+[Add your license information here]
+
+## 🤝 Support
+
+For issues, feature requests, or contributions, please refer to the project's issue tracker or contact the development team.

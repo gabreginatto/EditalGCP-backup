@@ -255,8 +255,10 @@ async def _run_handler_async(
                                             })
                                             logger.info(f"Added to queue: {processo_code}, URL: {absolute_url}")
                             except Exception as extract_error:
-                                logger.warning(f"Processo {processo} processed with download errors. Not adding to processed list yet.")
-                        logger.info("Results table not found or empty. No items to process.")
+                                logger.warning(f"Error extracting processo information: {extract_error}. Not adding to processed list yet.")
+                
+                if not licitacoes_to_process:
+                    logger.info("Results table not found or empty. No items to process.")
                 
                 except Exception as e:
                     logger.error(f"Error collecting results: {e}")

@@ -1,0 +1,111 @@
+2025-06-11 11:53:12,084 - INFO - [CAGECEHandler_CAGECE:79] - Logging initialized for CAGECE handler (Company ID: CAGECE)
+2025-06-11 11:53:12,084 - INFO - [CAGECEHandler_CAGECE:1488] - CAGECE handler started for Company ID: CAGECE, Output Dir: ./downloads
+2025-06-11 11:53:12,084 - INFO - [CAGECEHandler_CAGECE:1489] - Using keywords: ['tubo', 'polietileno', 'PEAD', 'hidrômetro']
+2025-06-11 11:53:13,286 - INFO - [CAGECEHandler_CAGECE:1529] - Processing keyword: tubo
+2025-06-11 11:53:13,286 - INFO - [CAGECEHandler_CAGECE:1379] - Processing CAGECE with keyword: tubo
+2025-06-11 11:53:30,258 - INFO - [CAGECEHandler_CAGECE:1387] - Navigated to https://s2gpr.sefaz.ce.gov.br/licita-web/paginas/licita/PublicacaoList.seam
+2025-06-11 11:53:30,335 - INFO - [CAGECEHandler_CAGECE:332] - Screenshot saved: downloads/debug/screenshots/tubo_0_initial_page_20250611_115330.png
+2025-06-11 11:53:32,060 - INFO - [CAGECEHandler_CAGECE:1398] - Selected organization: COMPANHIA DE AGUA E ESGOTO DO CEARA
+2025-06-11 11:53:33,603 - INFO - [CAGECEHandler_CAGECE:332] - Screenshot saved: downloads/debug/screenshots/tubo_1_organization_selected_20250611_115333.png
+2025-06-11 11:53:35,134 - INFO - [CAGECEHandler_CAGECE:1410] - Selected acquisition nature: EQUIPAMENTOS E MATERIAL PERMANENTE
+2025-06-11 11:53:36,704 - INFO - [CAGECEHandler_CAGECE:332] - Screenshot saved: downloads/debug/screenshots/tubo_2_acquisition_nature_selected_20250611_115336.png
+2025-06-11 11:53:47,831 - ERROR - [CAGECEHandler_CAGECE:1461] - Unexpected error during processing for keyword 'tubo': Locator.fill: Target page, context or browser has been closed
+Call log:
+waiting for locator("#formularioDeCrud\\:objetoContratacaoDecoration\\:objetoContratacao")
+Traceback (most recent call last):
+  File "/Users/gabrielreginatto/Desktop/Code/EditalGCP/backups/handers_refactored/dynamic_handler_CAGECE.py", line 1416, in process_single_keyword
+    page.locator(config["selectors"]["object_input"]).fill(keyword)
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/sync_api/_generated.py", line 15743, in fill
+    self._sync(
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_locator.py", line 208, in fill
+    return await self._frame.fill(self._selector, strict=True, **params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_frame.py", line 527, in fill
+    await self._channel.send("fill", locals_to_params(locals()))
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 59, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 520, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.TargetClosedError: Locator.fill: Target page, context or browser has been closed
+Call log:
+waiting for locator("#formularioDeCrud\\:objetoContratacaoDecoration\\:objetoContratacao")
+
+2025-06-11 11:53:47,834 - WARNING - [CAGECEHandler_CAGECE:335] - Could not take screenshot 'tubo_unexpected_error': Page.screenshot: Target page, context or browser has been closed
+2025-06-11 11:53:47,834 - INFO - [CAGECEHandler_CAGECE:1538] - No new tenders found for keyword 'tubo'.
+2025-06-11 11:53:47,835 - INFO - [CAGECEHandler_CAGECE:1529] - Processing keyword: polietileno
+2025-06-11 11:53:47,835 - INFO - [CAGECEHandler_CAGECE:1379] - Processing CAGECE with keyword: polietileno
+2025-06-11 11:53:47,836 - ERROR - [CAGECEHandler_CAGECE:1461] - Unexpected error during processing for keyword 'polietileno': Page.goto: Target page, context or browser has been closed
+Traceback (most recent call last):
+  File "/Users/gabrielreginatto/Desktop/Code/EditalGCP/backups/handers_refactored/dynamic_handler_CAGECE.py", line 1386, in process_single_keyword
+    page.goto(config["target_url"], timeout=config["timeouts"]["navigation"])
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/sync_api/_generated.py", line 9002, in goto
+    self._sync(
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_page.py", line 553, in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_frame.py", line 145, in goto
+    await self._channel.send("goto", locals_to_params(locals()))
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 59, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 520, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.TargetClosedError: Page.goto: Target page, context or browser has been closed
+2025-06-11 11:53:47,838 - WARNING - [CAGECEHandler_CAGECE:335] - Could not take screenshot 'polietileno_unexpected_error': Page.screenshot: Target page, context or browser has been closed
+2025-06-11 11:53:47,838 - INFO - [CAGECEHandler_CAGECE:1538] - No new tenders found for keyword 'polietileno'.
+2025-06-11 11:53:47,838 - INFO - [CAGECEHandler_CAGECE:1529] - Processing keyword: PEAD
+2025-06-11 11:53:47,838 - INFO - [CAGECEHandler_CAGECE:1379] - Processing CAGECE with keyword: PEAD
+2025-06-11 11:53:47,839 - ERROR - [CAGECEHandler_CAGECE:1461] - Unexpected error during processing for keyword 'PEAD': Page.goto: Target page, context or browser has been closed
+Traceback (most recent call last):
+  File "/Users/gabrielreginatto/Desktop/Code/EditalGCP/backups/handers_refactored/dynamic_handler_CAGECE.py", line 1386, in process_single_keyword
+    page.goto(config["target_url"], timeout=config["timeouts"]["navigation"])
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/sync_api/_generated.py", line 9002, in goto
+    self._sync(
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_page.py", line 553, in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_frame.py", line 145, in goto
+    await self._channel.send("goto", locals_to_params(locals()))
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 59, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 520, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.TargetClosedError: Page.goto: Target page, context or browser has been closed
+2025-06-11 11:53:47,841 - WARNING - [CAGECEHandler_CAGECE:335] - Could not take screenshot 'PEAD_unexpected_error': Page.screenshot: Target page, context or browser has been closed
+2025-06-11 11:53:47,841 - INFO - [CAGECEHandler_CAGECE:1538] - No new tenders found for keyword 'PEAD'.
+2025-06-11 11:53:47,841 - INFO - [CAGECEHandler_CAGECE:1529] - Processing keyword: hidrômetro
+2025-06-11 11:53:47,841 - INFO - [CAGECEHandler_CAGECE:1379] - Processing CAGECE with keyword: hidrômetro
+2025-06-11 11:53:47,842 - ERROR - [CAGECEHandler_CAGECE:1461] - Unexpected error during processing for keyword 'hidrômetro': Page.goto: Target page, context or browser has been closed
+Traceback (most recent call last):
+  File "/Users/gabrielreginatto/Desktop/Code/EditalGCP/backups/handers_refactored/dynamic_handler_CAGECE.py", line 1386, in process_single_keyword
+    page.goto(config["target_url"], timeout=config["timeouts"]["navigation"])
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/sync_api/_generated.py", line 9002, in goto
+    self._sync(
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_page.py", line 553, in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_frame.py", line 145, in goto
+    await self._channel.send("goto", locals_to_params(locals()))
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 59, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 520, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.TargetClosedError: Page.goto: Target page, context or browser has been closed
+2025-06-11 11:53:47,844 - WARNING - [CAGECEHandler_CAGECE:335] - Could not take screenshot 'hidrômetro_unexpected_error': Page.screenshot: Target page, context or browser has been closed
+2025-06-11 11:53:47,844 - INFO - [CAGECEHandler_CAGECE:1538] - No new tenders found for keyword 'hidrômetro'.
+2025-06-11 11:53:47,910 - INFO - [CAGECEHandler_CAGECE:1573] - CAGECE handler finished. Success: True, Tenders processed: 0

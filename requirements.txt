@@ -9,3 +9,11 @@ python-json-logger>=2.0.7
 pydantic>=1.10.0
 requests>=2.28.1
 pytest>=7.0.0  # For running unit tests
+
+# Enhanced analyzer dependencies
+google-cloud-aiplatform>=1.40.0  # For Vertex AI and Gemini 2.5 Flash
+pdfplumber>=0.9.0  # For PDF text extraction
+python-docx2txt>=0.8  # For Word document extraction
+openpyxl>=3.1.0  # For Excel file reading
+pandas>=2.0.0  # For Excel data processing
+rarfile>=4.0  # For RAR archive extraction

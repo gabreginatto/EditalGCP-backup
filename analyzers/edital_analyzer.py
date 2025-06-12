@@ -25,9 +25,24 @@ from datetime import datetime
 from typing import Dict, List, Any, Optional, Union, Tuple
 import re
 import time
+import json
+from dataclasses import dataclass, asdict
+from typing import Dict, List, Any, Optional, Union, Tuple
 
-# For PDF text extraction
+# For document text extraction
 import pdfplumber
+try:
+    import python_docx2txt
+    HAS_DOCX = True
+except ImportError:
+    HAS_DOCX = False
+    
+try:
+    import openpyxl
+    import pandas as pd
+    HAS_EXCEL = True
+except ImportError:
+    HAS_EXCEL = False
 
 # For Vertex AI and Gemini
 try:
@@ -56,13 +71,65 @@ logging.basicConfig(
 )
 logger = logging.getLogger("EditalAnalyzer")
 
+@dataclass
+class ProcessoItem:
+    """Represents a single item in a procurement process"""
+    item_number: str
+    description: str
+    quantity: str
+    unit: str
+    estimated_value: Optional[str] = None
+    specifications: Optional[str] = None
+
+@dataclass
+class ProcessoLote:
+    """Represents a lot/group in a procurement process"""
+    lote_number: str
+    description: str
+    items: List[ProcessoItem]
+    total_value: Optional[str] = None
+
+@dataclass
+class ProcessoReport:
+    """Structured report for a procurement process"""
+    processo_id: str
+    city: str
+    organization: str
+    object_description: str
+    opening_date: Optional[str] = None
+    proposal_deadline: Optional[str] = None
+    estimated_total_value: Optional[str] = None
+    participation_requirements: List[str] = None
+    evaluation_criteria: List[str] = None
+    lotes: List[ProcessoLote] = None
+    technical_specifications: Dict[str, Any] = None
+    contact_info: Dict[str, str] = None
+    documents_analyzed: List[str] = None
+    extraction_timestamp: str = None
+    
+    def __post_init__(self):
+        if self.participation_requirements is None:
+            self.participation_requirements = []
+        if self.evaluation_criteria is None:
+            self.evaluation_criteria = []
+        if self.lotes is None:
+            self.lotes = []
+        if self.technical_specifications is None:
+            self.technical_specifications = {}
+        if self.contact_info is None:
+            self.contact_info = {}
+        if self.documents_analyzed is None:
+            self.documents_analyzed = []
+        if self.extraction_timestamp is None:
+            self.extraction_timestamp = datetime.now().isoformat()
+
 class EditalAnalyzer:
     """
     Class to analyze procurement documents (editals) using Vertex AI and Gemini models.
     """
     
     def __init__(self, project_id: str, location: str = "us-central1", 
-                 model_id: str = "gemini-2.0-flash-lite-001",
+                 model_id: str = "gemini-2.0-flash-001",
                  output_dir: str = "analysis_results"):
         """
         Initialize the EditalAnalyzer with Google Cloud project settings.
@@ -70,7 +137,7 @@ class EditalAnalyzer:
         Args:
             project_id: Google Cloud Project ID
             location: Vertex AI location (default: us-central1)
-            model_id: Gemini model ID (default: gemini-2.0-flash-lite-001)
+            model_id: Gemini model ID (default: gemini-2.0-flash-001)
             output_dir: Directory to save analysis results (default: analysis_results)
         """
         self.project_id = project_id
@@ -200,13 +267,23 @@ class EditalAnalyzer:
         pdf_name = os.path.basename(pdf_path)
         analysis_path = await self._save_analysis(analysis, pdf_name)
         
-        return {
+        # Also save JSON data if available
+        json_path = None
+        if hasattr(self, '_last_parsed_json') and self._last_parsed_json:
+            json_path = await self._save_json_data(self._last_parsed_json, pdf_name)
+        
+        result = {
             "success": True,
             "original_file": pdf_path,
             "analysis_file": analysis_path,
             "analysis_text": analysis,
             "timestamp": datetime.now().isoformat()
         }
+        
+        if json_path:
+            result["json_file"] = json_path
+            
+        return result
     
     async def _analyze_archive(self, archive_path: str, extension: str) -> Dict[str, Any]:
         """
@@ -523,18 +600,33 @@ class EditalAnalyzer:
             return []
     
     def _extract_zip_sync(self, zip_path: str, extract_dir: str, pdf_files: List[str]):
-        """Synchronous helper for ZIP extraction"""
+        """Synchronous helper for ZIP extraction with comprehensive file support"""
         with zipfile.ZipFile(zip_path, 'r') as zip_ref:
             for file_info in zip_ref.infolist():
-                if file_info.filename.lower().endswith('.pdf'):
-                    # Extract the PDF file
+                file_ext = file_info.filename.lower()
+                
+                # Extract PDFs (primary target)
+                if file_ext.endswith('.pdf'):
+                    extracted_path = zip_ref.extract(file_info, extract_dir)
+                    pdf_files.append(extracted_path)
+                
+                # Extract Word documents
+                elif file_ext.endswith(('.docx', '.doc')) and HAS_DOCX:
+                    extracted_path = zip_ref.extract(file_info, extract_dir)
+                    pdf_files.append(extracted_path)
+                
+                # Extract Excel files
+                elif file_ext.endswith(('.xlsx', '.xls')) and HAS_EXCEL:
                     extracted_path = zip_ref.extract(file_info, extract_dir)
                     pdf_files.append(extracted_path)
                     
-                # Check if there are nested ZIP files
-                elif file_info.filename.lower().endswith('.zip'):
+                # Handle nested archives recursively
+                elif file_ext.endswith('.zip'):
                     nested_zip_path = zip_ref.extract(file_info, extract_dir)
                     self._extract_zip_sync(nested_zip_path, extract_dir, pdf_files)
+                elif file_ext.endswith('.rar'):
+                    nested_rar_path = zip_ref.extract(file_info, extract_dir)
+                    self._extract_rar_sync(nested_rar_path, extract_dir, pdf_files)
     
     async def _extract_rar(self, rar_path: str, extract_dir: str) -> List[str]:
         """
@@ -581,48 +673,94 @@ class EditalAnalyzer:
                     elif nested_archive_path.lower().endswith('.zip'):
                         self._extract_zip_sync(nested_archive_path, extract_dir, pdf_files)
     
-    async def _extract_text(self, pdf_path: str) -> str:
+    async def _extract_text(self, file_path: str) -> str:
         """
-        Extract text from a PDF file using pdfplumber (async wrapper).
+        Extract text from various file types (PDF, DOCX, XLSX) using appropriate libraries.
         
         Args:
-            pdf_path: Path to the PDF file
+            file_path: Path to the file
             
         Returns:
             Extracted text as a string
         """
-        logger.info(f"Extracting text from {pdf_path}...")
+        logger.info(f"Extracting text from {file_path}...")
         
         try:
             # Run in executor to avoid blocking the event loop
             loop = asyncio.get_event_loop()
             
-            text = await loop.run_in_executor(None, lambda: self._extract_text_sync(pdf_path))
+            text = await loop.run_in_executor(None, lambda: self._extract_text_sync(file_path))
             
             if text:
                 logger.info(f"Successfully extracted {len(text)} characters of text")
             else:
-                logger.warning(f"No text extracted from {pdf_path}")
+                logger.warning(f"No text extracted from {file_path}")
                 
             return text
             
         except Exception as e:
-            logger.error(f"Error extracting text from {pdf_path}: {e}")
+            logger.error(f"Error extracting text from {file_path}: {e}")
             logger.error(traceback.format_exc())
             return ""
     
-    def _extract_text_sync(self, pdf_path: str) -> str:
-        """Synchronous helper for text extraction"""
+    def _extract_text_sync(self, file_path: str) -> str:
+        """Synchronous helper for text extraction from various file types"""
+        file_ext = os.path.splitext(file_path)[1].lower()
+        
+        try:
+            if file_ext == '.pdf':
+                return self._extract_pdf_text_sync(file_path)
+            elif file_ext in ('.docx', '.doc') and HAS_DOCX:
+                return self._extract_docx_text_sync(file_path)
+            elif file_ext in ('.xlsx', '.xls') and HAS_EXCEL:
+                return self._extract_excel_text_sync(file_path)
+            else:
+                logger.warning(f"Unsupported file type for text extraction: {file_ext}")
+                return ""
+        except Exception as e:
+            logger.error(f"Error extracting text from {file_path}: {e}")
+            return ""
+    
+    def _extract_pdf_text_sync(self, pdf_path: str) -> str:
+        """Extract text from PDF files"""
         with pdfplumber.open(pdf_path) as pdf:
             text = ""
             for i, page in enumerate(pdf.pages):
                 extracted = page.extract_text()
                 if extracted:
-                    text += extracted + "\n"
+                    text += f"\n--- PAGE {i+1} ---\n{extracted}\n"
                 else:
                     logger.warning(f"No text extracted from page {i+1}")
-            
             return text.strip()
+    
+    def _extract_docx_text_sync(self, docx_path: str) -> str:
+        """Extract text from Word documents"""
+        if not HAS_DOCX:
+            logger.warning("python-docx2txt not available for DOCX extraction")
+            return ""
+        text = python_docx2txt.process(docx_path)
+        return text.strip() if text else ""
+    
+    def _extract_excel_text_sync(self, excel_path: str) -> str:
+        """Extract text from Excel files"""
+        if not HAS_EXCEL:
+            logger.warning("openpyxl/pandas not available for Excel extraction")
+            return ""
+        
+        try:
+            # Read all sheets and combine text
+            excel_file = pd.ExcelFile(excel_path)
+            combined_text = ""
+            
+            for sheet_name in excel_file.sheet_names:
+                df = pd.read_excel(excel_path, sheet_name=sheet_name)
+                combined_text += f"\n--- SHEET: {sheet_name} ---\n"
+                combined_text += df.to_string(index=False, na_rep='') + "\n"
+            
+            return combined_text.strip()
+        except Exception as e:
+            logger.error(f"Error reading Excel file {excel_path}: {e}")
+            return ""
     
     async def _analyze_with_gemini(self, text: str) -> str:
         """
@@ -644,48 +782,90 @@ class EditalAnalyzer:
         try:
             logger.info(f"Analyzing text with Gemini model: {self.model_id}...")
             
-            # Updated prompt for table extraction
+            # Enhanced structured prompt for comprehensive data extraction
             prompt = """
-            Analise este documento de licitação e extraia as seguintes informações, priorizando tabelas e listas que contenham descrições de itens, quantidades e unidades. Formate a resposta de forma clara e organizada, com cada item em uma seção separada. Se alguma informação não estiver disponível no documento, indique "Não especificado".
+            TAREFA: Analisar documento de licitação/processo e extrair informações estruturadas em formato JSON.
 
-            IMPORTANTE: Procure especificamente na seção "ANEXO I - TERMO DE REFERÊNCIA" ou "TERMO DE REFERÊNCIA" que geralmente começa após a página 20 do documento. Esta seção contém as tabelas com as especificações detalhadas dos produtos.
+            INSTRUÇÕES IMPORTANTES:
+            1. Procure informações em TODO o documento, incluindo anexos, termos de referência, editais, atas, etc.
+            2. Para tabelas de itens, extraia TODOS os dados disponíveis: item, descrição, quantidade, unidade, valor unitário, valor total
+            3. Se encontrar múltiplos lotes, organize-os separadamente
+            4. Para valores monetários, mantenha o formato original (R$ X.XXX,XX)
+            5. Para datas, use formato DD/MM/AAAA quando possível
 
-            1. Cidade/Município onde será realizada a licitação
-            2. Empresa/Órgão responsável pela licitação
-            3. Objeto da licitação (o que está sendo licitado)
-            4. Especificações técnicas dos produtos/serviços (incluindo detalhes de tabelas como descrições, quantidades, e unidades, organizados por lote se aplicável)
-            5. Valores estimados ou de referência (se disponíveis em tabelas ou texto)
-            6. Data de abertura da licitação
-            7. Prazo para envio de propostas
-            8. Requisitos para participação
-            9. Critérios de julgamento das propostas
+            RETORNE UM JSON VÁLIDO com a seguinte estrutura:
+            {
+              "processo_id": "string - número do processo/edital",
+              "city": "string - cidade/município",
+              "organization": "string - órgão/empresa responsável",
+              "object_description": "string - objeto da licitação",
+              "opening_date": "string - data de abertura (DD/MM/AAAA)",
+              "proposal_deadline": "string - prazo para propostas (DD/MM/AAAA)",
+              "estimated_total_value": "string - valor total estimado",
+              "participation_requirements": [
+                "string - requisito 1",
+                "string - requisito 2"
+              ],
+              "evaluation_criteria": [
+                "string - critério 1",
+                "string - critério 2"
+              ],
+              "lotes": [
+                {
+                  "lote_number": "string - número do lote",
+                  "description": "string - descrição do lote",
+                  "total_value": "string - valor total do lote",
+                  "items": [
+                    {
+                      "item_number": "string",
+                      "description": "string - descrição completa do item",
+                      "quantity": "string - quantidade",
+                      "unit": "string - unidade",
+                      "estimated_value": "string - valor unitário estimado",
+                      "specifications": "string - especificações técnicas resumidas"
+                    }
+                  ]
+                }
+              ],
+              "technical_specifications": {
+                "key1": "especificação técnica importante 1",
+                "key2": "especificação técnica importante 2"
+              },
+              "contact_info": {
+                "address": "string - endereço",
+                "phone": "string - telefone", 
+                "email": "string - email",
+                "website": "string - site"
+              },
+              "documents_analyzed": [
+                "nome do documento/seção analisada"
+              ]
+            }
 
-            Para os itens 4 e 5, procure especificamente por tabelas ou listas que detalhem:
-            - Descrição do item (e.g., "Tubete Especial Curto Oitavado", "Porca Sextavada")
-            - Quantidade (e.g., "2.000", "1.000")
-            - Unidade (e.g., "Peça")
-            - Organize essas informações em tabelas no formato:
-              | ITEM | DESCRIÇÃO                     | QUANTIDADE | UND   |
-              |------|-------------------------------|------------|-------|
-              | 01   | Tubete Especial Curto Oitavado| 2.000      | Peça  |
-              | 02   | Porca Sextavada              | 2.000      | Peça  |
-            Se os dados estiverem espalhados ou não em tabelas, compile-os da melhor forma possível em um formato tabular.
+            REGRAS PARA EXTRAÇÃO:
+            - Se um campo não for encontrado, use null
+            - Para arrays vazios, use []
+            - Para objetos vazios, use {}
+            - Seja preciso com números e valores
+            - Mantenha descrições concisas mas informativas
+            - Extraia TODOS os itens de tabelas encontradas
 
-            INSTRUÇÕES ESPECÍFICAS:
-            1. Para as especificações técnicas (item 4), seja conciso e liste apenas as características principais de cada item, evitando detalhes excessivos.
-            2. Para os valores estimados (item 5), além de mostrar os valores por lote, adicione uma linha ao final com o VALOR TOTAL GERAL somando todos os lotes.
-            3. Formate a resposta em Markdown para melhor legibilidade.
-
-            Documento:
+            Documento para análise:
             """
             
-            # Increase the character limit to include more of the document
-            max_chars = 50000  # Limit text size to avoid API limitations
+            # Increase the character limit for Gemini 2.5 Flash which has larger context window
+            max_chars = 1000000  # Gemini 2.5 Flash supports much larger inputs
             if len(text) > max_chars:
-                # Take the first 20000 characters and the last 30000 characters to capture both header info and the Termo de Referência
-                first_part = text[:20000]
-                last_part = text[-30000:] if len(text) > 30000 else text[20000:]
-                text = first_part + "\n...[texto intermediário omitido]...\n" + last_part
+                # For very large documents, take strategic sections
+                first_part = text[:300000]  # First 300k chars for header/edital info
+                # Look for termo de referência section
+                termo_start = text.lower().find("termo de referência")
+                if termo_start > 0:
+                    termo_section = text[max(0, termo_start - 10000):termo_start + 600000]
+                    text = first_part + "\n...[seções intermediárias omitidas]...\n" + termo_section
+                else:
+                    last_part = text[-600000:] if len(text) > 600000 else text[300000:]
+                    text = first_part + "\n...[texto intermediário omitido]...\n" + last_part
             
             # Run in executor to avoid blocking the event loop
             loop = asyncio.get_event_loop()
@@ -695,17 +875,31 @@ class EditalAnalyzer:
                 lambda: self.model.generate_content(
                     prompt + text,
                     generation_config={
-                        "max_output_tokens": 2048,
-                        "temperature": 0.2,
-                        "top_p": 0.9,
-                        "top_k": 40
+                        "max_output_tokens": 8192,  # Increased for structured JSON output
+                        "temperature": 0.1,  # Lower for more consistent structured output
+                        "top_p": 0.8,
+                        "top_k": 20
                     }
                 )
             )
             
-            # Extract the response text
+            # Extract and parse the response text
             if hasattr(response, 'text'):
-                return response.text
+                response_text = response.text
+                # Try to parse JSON response and create structured report
+                try:
+                    parsed_data = self._parse_json_response(response_text)
+                    if parsed_data:
+                        # Store for later saving
+                        self._last_parsed_json = parsed_data
+                        return self._create_structured_report(parsed_data)
+                    else:
+                        logger.warning("Failed to parse JSON, returning raw response")
+                        self._last_parsed_json = None
+                        return response_text
+                except Exception as e:
+                    logger.warning(f"Error creating structured report: {e}")
+                    return response_text
             else:
                 logger.warning("Unexpected response format")
                 return str(response)
@@ -714,6 +908,258 @@ class EditalAnalyzer:
             logger.error(f"Error analyzing text with Gemini: {e}")
             logger.error(traceback.format_exc())
             return f"Analysis failed due to an error: {str(e)}"
+    
+    def _parse_json_response(self, response_text: str) -> Optional[Dict[str, Any]]:
+        """
+        Parse JSON response from Gemini, handling potential markdown formatting.
+        
+        Args:
+            response_text: Raw response text from Gemini
+            
+        Returns:
+            Parsed JSON dictionary or None if parsing fails
+        """
+        try:
+            # Clean the response text - remove markdown code blocks if present
+            cleaned_text = response_text.strip()
+            
+            # Remove markdown code block markers
+            if cleaned_text.startswith('```json'):
+                cleaned_text = cleaned_text[7:]
+            elif cleaned_text.startswith('```'):
+                cleaned_text = cleaned_text[3:]
+            
+            if cleaned_text.endswith('```'):
+                cleaned_text = cleaned_text[:-3]
+            
+            cleaned_text = cleaned_text.strip()
+            
+            # Parse JSON
+            parsed_data = json.loads(cleaned_text)
+            logger.info("Successfully parsed JSON response from Gemini")
+            return parsed_data
+            
+        except json.JSONDecodeError as e:
+            logger.warning(f"Failed to parse JSON from Gemini response: {e}")
+            # Try to extract JSON from within the text
+            json_start = response_text.find('{')
+            json_end = response_text.rfind('}')
+            
+            if json_start >= 0 and json_end > json_start:
+                try:
+                    json_part = response_text[json_start:json_end + 1]
+                    parsed_data = json.loads(json_part)
+                    logger.info("Successfully extracted and parsed JSON from response")
+                    return parsed_data
+                except json.JSONDecodeError:
+                    logger.warning("Failed to extract valid JSON from response")
+            
+            return None
+        except Exception as e:
+            logger.error(f"Unexpected error parsing JSON response: {e}")
+            return None
+    
+    def _create_structured_report(self, data: Dict[str, Any]) -> str:
+        """
+        Create a structured markdown report from parsed JSON data.
+        
+        Args:
+            data: Parsed JSON data from Gemini
+            
+        Returns:
+            Formatted markdown report
+        """
+        try:
+            # Create ProcessoReport object
+            processo_report = ProcessoReport(
+                processo_id=data.get('processo_id', 'N/A'),
+                city=data.get('city', 'N/A'),
+                organization=data.get('organization', 'N/A'),
+                object_description=data.get('object_description', 'N/A'),
+                opening_date=data.get('opening_date'),
+                proposal_deadline=data.get('proposal_deadline'),
+                estimated_total_value=data.get('estimated_total_value'),
+                participation_requirements=data.get('participation_requirements', []),
+                evaluation_criteria=data.get('evaluation_criteria', []),
+                technical_specifications=data.get('technical_specifications', {}),
+                contact_info=data.get('contact_info', {}),
+                documents_analyzed=data.get('documents_analyzed', [])
+            )
+            
+            # Parse lotes if present
+            if data.get('lotes'):
+                for lote_data in data['lotes']:
+                    items = []
+                    for item_data in lote_data.get('items', []):
+                        item = ProcessoItem(
+                            item_number=item_data.get('item_number', ''),
+                            description=item_data.get('description', ''),
+                            quantity=item_data.get('quantity', ''),
+                            unit=item_data.get('unit', ''),
+                            estimated_value=item_data.get('estimated_value'),
+                            specifications=item_data.get('specifications')
+                        )
+                        items.append(item)
+                    
+                    lote = ProcessoLote(
+                        lote_number=lote_data.get('lote_number', ''),
+                        description=lote_data.get('description', ''),
+                        items=items,
+                        total_value=lote_data.get('total_value')
+                    )
+                    processo_report.lotes.append(lote)
+            
+            # Generate markdown report
+            return self._generate_markdown_report(processo_report)
+            
+        except Exception as e:
+            logger.error(f"Error creating structured report: {e}")
+            logger.error(traceback.format_exc())
+            # Fallback to basic formatting
+            return self._generate_basic_report(data)
+    
+    def _generate_markdown_report(self, report: ProcessoReport) -> str:
+        """Generate a comprehensive markdown report from ProcessoReport object."""
+        
+        md_content = []
+        
+        # Header with summary
+        md_content.append("# 📋 RELATÓRIO DE ANÁLISE DE PROCESSO")
+        md_content.append(f"**Processo:** {report.processo_id}")
+        md_content.append(f"**Gerado em:** {datetime.now().strftime('%d/%m/%Y às %H:%M')}")
+        md_content.append("")
+        
+        # Executive Summary
+        md_content.append("## 📊 RESUMO EXECUTIVO")
+        md_content.append(f"- **Órgão:** {report.organization}")
+        md_content.append(f"- **Cidade:** {report.city}")
+        md_content.append(f"- **Objeto:** {report.object_description}")
+        if report.estimated_total_value:
+            md_content.append(f"- **Valor Total Estimado:** {report.estimated_total_value}")
+        if report.opening_date:
+            md_content.append(f"- **Data de Abertura:** {report.opening_date}")
+        if report.proposal_deadline:
+            md_content.append(f"- **Prazo para Propostas:** {report.proposal_deadline}")
+        md_content.append("")
+        
+        # Detailed information sections
+        md_content.append("## 📋 INFORMAÇÕES DETALHADAS")
+        
+        # Participation requirements
+        if report.participation_requirements:
+            md_content.append("### 📝 Requisitos para Participação")
+            for req in report.participation_requirements:
+                md_content.append(f"- {req}")
+            md_content.append("")
+        
+        # Evaluation criteria
+        if report.evaluation_criteria:
+            md_content.append("### ⚖️ Critérios de Julgamento")
+            for criteria in report.evaluation_criteria:
+                md_content.append(f"- {criteria}")
+            md_content.append("")
+        
+        # Lotes and items
+        if report.lotes:
+            md_content.append("## 📦 LOTES E ITENS")
+            for lote in report.lotes:
+                md_content.append(f"### Lote {lote.lote_number}: {lote.description}")
+                if lote.total_value:
+                    md_content.append(f"**Valor Total do Lote:** {lote.total_value}")
+                md_content.append("")
+                
+                if lote.items:
+                    md_content.append("| Item | Descrição | Quantidade | Unidade | Valor Unitário |")
+                    md_content.append("|------|-----------|------------|---------|----------------|")
+                    
+                    for item in lote.items:
+                        valor_unit = item.estimated_value or "-"
+                        md_content.append(f"| {item.item_number} | {item.description} | {item.quantity} | {item.unit} | {valor_unit} |")
+                    
+                    md_content.append("")
+        
+        # Technical specifications
+        if report.technical_specifications:
+            md_content.append("## 🔧 ESPECIFICAÇÕES TÉCNICAS")
+            for key, value in report.technical_specifications.items():
+                md_content.append(f"**{key}:** {value}")
+                md_content.append("")
+        
+        # Contact information
+        if any(report.contact_info.values()):
+            md_content.append("## 📞 INFORMAÇÕES DE CONTATO")
+            for key, value in report.contact_info.items():
+                if value:
+                    md_content.append(f"**{key.title()}:** {value}")
+            md_content.append("")
+        
+        # Documents analyzed
+        if report.documents_analyzed:
+            md_content.append("## 📄 DOCUMENTOS ANALISADOS")
+            for doc in report.documents_analyzed:
+                md_content.append(f"- {doc}")
+            md_content.append("")
+        
+        # Footer
+        md_content.append("---")
+        md_content.append("*Relatório gerado automaticamente pelo EditalAnalyzer com Gemini 2.5 Flash*")
+        
+        return "\n".join(md_content)
+    
+    def _generate_basic_report(self, data: Dict[str, Any]) -> str:
+        """Generate a basic markdown report as fallback."""
+        md_content = []
+        md_content.append("# 📋 RELATÓRIO DE ANÁLISE DE PROCESSO")
+        md_content.append(f"**Gerado em:** {datetime.now().strftime('%d/%m/%Y às %H:%M')}")
+        md_content.append("")
+        
+        for key, value in data.items():
+            if isinstance(value, (str, int, float)) and value:
+                md_content.append(f"**{key.replace('_', ' ').title()}:** {value}")
+            elif isinstance(value, list) and value:
+                md_content.append(f"**{key.replace('_', ' ').title()}:**")
+                for item in value:
+                    md_content.append(f"- {item}")
+                md_content.append("")
+        
+        return "\n".join(md_content)
+    
+    async def _save_json_data(self, json_data: Dict[str, Any], file_name: str) -> str:
+        """
+        Save parsed JSON data to a file.
+        
+        Args:
+            json_data: Parsed JSON data
+            file_name: Original file name for naming
+            
+        Returns:
+            Path to saved JSON file
+        """
+        try:
+            # Create filename based on processo_id if available
+            processo_id = json_data.get('processo_id', 'unknown')
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            json_filename = f"processo_{processo_id}_{timestamp}.json"
+            
+            # Clean filename
+            json_filename = re.sub(r'[\\/*?:"<>|]', '-', json_filename)
+            json_filename = re.sub(r'\s+', '_', json_filename)
+            
+            json_path = os.path.join(self.output_dir, json_filename)
+            
+            # Run in executor to avoid blocking
+            loop = asyncio.get_event_loop()
+            await loop.run_in_executor(
+                None,
+                lambda: self._save_file_sync(json_path, json.dumps(json_data, indent=2, ensure_ascii=False))
+            )
+            
+            logger.info(f"JSON data saved to {json_path}")
+            return json_path
+            
+        except Exception as e:
+            logger.error(f"Error saving JSON data: {e}")
+            return ""
     
     async def _save_analysis(self, analysis: str, pdf_name: str) -> str:
         """
@@ -796,6 +1242,48 @@ class EditalAnalyzer:
         """Synchronous helper for file saving"""
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(content)
+
+
+# Global function for compatibility with main app
+async def analyze_zip(zip_path: str, company_id: str = None) -> str:
+    """
+    Analyze a ZIP file containing procurement documents.
+    This function provides compatibility with the main application.
+    
+    Args:
+        zip_path: Path to the ZIP file to analyze
+        company_id: Company ID for context (optional)
+        
+    Returns:
+        Analysis result as markdown text
+    """
+    try:
+        # Get project ID from environment
+        project_id = os.getenv("GOOGLE_CLOUD_PROJECT_ID")
+        if not project_id:
+            return "Error: GOOGLE_CLOUD_PROJECT_ID not set in environment"
+        
+        # Create analyzer instance
+        analyzer = EditalAnalyzer(
+            project_id=project_id,
+            output_dir=os.path.join(os.path.dirname(zip_path), "analysis_results")
+        )
+        
+        # Initialize and analyze
+        if not await analyzer.initialize():
+            return "Error: Failed to initialize Gemini analyzer"
+        
+        result = await analyzer.analyze_file(zip_path)
+        
+        if result.get("success"):
+            # Return the analysis text
+            return result.get("analysis_text", "Analysis completed but no text available")
+        else:
+            return f"Analysis failed: {result.get('error', 'Unknown error')}"
+            
+    except Exception as e:
+        logger.error(f"Error in analyze_zip function: {e}")
+        return f"Error analyzing ZIP file: {str(e)}"
 
 
 async def test_analyzer():

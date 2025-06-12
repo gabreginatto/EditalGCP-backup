@@ -57,7 +57,7 @@ except ImportError:
 DEFAULT_KEYWORDS = ["tubo", "polietileno", "PEAD", "polimero", "PAM", "hidrômetro", "medidor"]
 STATE_FILE_NAME = "processed_compesa.json"
 STATE_KEY = "processed_compesa_processos"
-BASE_URL = "https://portalscl.compesa.com.br:8743/"
+BASE_URL = "https://portalscl.compesa.com.br:8743/webrunstudio/form.jsp?sys=SCL&action=openform&formID=7&align=0&mode=-1&goto=-1&filter=&scrolling=yes"
 CNPJ_TO_USE = "39.726.816/0001-32"
 
 # --- Helper Functions ---
@@ -838,8 +838,17 @@ async def process_detail_popup(
             # Take another screenshot before searching for download button
             await popup_page.screenshot(path=os.path.join(output_dirs['screenshots'], f"popup_{processo_id}_4_before_download.png"))
             
-            # Use a more aggressive approach to check for download buttons or links
-            download_result = await target_frame.evaluate("""() => {
+            # Add timeout mechanism to avoid getting stuck when LOTE is empty
+            download_timeout_seconds = 15
+            download_found = False
+            download_result = None
+            
+            logger.info(f"Searching for download button with {download_timeout_seconds}s timeout...")
+            timeout_start = time.time()
+            
+            while (time.time() - timeout_start) < download_timeout_seconds and not download_found:
+                # Use a more aggressive approach to check for download buttons or links
+                download_result = await target_frame.evaluate("""() => {
                 try {
                     // Scroll down to reveal potential hidden elements
                     window.scrollTo(0, document.body.scrollHeight);
@@ -958,6 +967,28 @@ async def process_detail_popup(
                     return { error: e.toString() };
                 }
             }""")
+                
+                if download_result and download_result.get('success', False):
+                    download_found = True
+                    break
+                
+                # If not found, wait a bit and try again
+                await popup_page.wait_for_timeout(1000)
+            
+            # Check if we timed out without finding download button
+            if not download_found or not download_result or not download_result.get('success', False):
+                logger.warning(f"Download button not found within {download_timeout_seconds}s timeout for {processo_id}. Skipping this process.")
+                logger.warning(f"Final download search result: {download_result}")
+                
+                # Take screenshot of timeout state
+                await popup_page.screenshot(path=os.path.join(output_dirs['screenshots'], f"popup_{processo_id}_5_timeout_no_download.png"))
+                
+                # Close popup and return False to continue with next process
+                try:
+                    await popup_page.close()
+                except:
+                    pass
+                return False
             
             logger.info(f"Download element search result: {download_result}")
             
@@ -1010,11 +1041,11 @@ async def process_detail_popup(
                         # Track multiple downloads and wait for all to complete
                         all_downloads = []
                         download_complete = False
-                        max_download_wait_time = 300000  # 5 minutes max wait time for large files
+                        max_download_wait_time = 15000  # 15 seconds max wait time to avoid getting stuck
                         
                         try:
-                            # Set up initial download expectation with extended timeout
-                            logger.info("Setting up download expectation with extended timeout...")
+                            # Set up initial download expectation with reduced timeout
+                            logger.info(f"Setting up download expectation with {max_download_wait_time/1000}s timeout...")
                             async with popup_page.expect_download(timeout=max_download_wait_time) as download_info:
                                 # Additional wait time to allow the javascript click to complete
                                 await popup_page.wait_for_timeout(2000)
@@ -1095,9 +1126,28 @@ async def process_detail_popup(
                                 logger.error("No downloads were detected")
                         
                         except PlaywrightTimeoutError:
-                            logger.error("Timed out waiting for download to start")
+                            logger.warning(f"Timed out waiting for download to start after {max_download_wait_time/1000}s. LOTE might be empty - skipping this process.")
+                            # Take screenshot of timeout state
+                            await popup_page.screenshot(path=os.path.join(output_dirs['screenshots'], f"popup_{processo_id}_6_download_timeout.png"))
+                            # Close popup and return False to continue with next process
+                            try:
+                                await popup_page.close()
+                            except:
+                                pass
+                            return False, None
                         except Exception as dl_err:
                             logger.error(f"Error during download attempt: {dl_err}", exc_info=True)
+                            # Take screenshot of error state
+                            try:
+                                await popup_page.screenshot(path=os.path.join(output_dirs['screenshots'], f"popup_{processo_id}_7_download_error.png"))
+                            except:
+                                pass
+                            # Close popup and return False to continue with next process
+                            try:
+                                await popup_page.close()
+                            except:
+                                pass
+                            return False, None
                         
                     elif element_type == 'link':
                         # For links, try to extract the href and download directly
@@ -1215,7 +1265,8 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
                     const itemText = item.textContent || '';
                     
                     // Look for process number using pattern matching (LC format)
-                    const processMatch = itemText.match(/LC\\s+\\d+\\/\\d+\\s+[A-Z]+-\\d+/);
+                    // Updated regex to handle both formats: "LC 111/2025 CEL-2" and "LC 113/2025 CSL"
+                    const processMatch = itemText.match(/LC\\s+\\d+\\/\\d+\\s+[A-Z]+(?:-\\d+)?/);
                     const processId = processMatch ? processMatch[0].trim() : '';
                     
                     // Get the whole text for keyword matching
@@ -1242,6 +1293,12 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
         
         if list_items_info['count'] > 0:
             logger.info(f"Found {list_items_info['count']} list items in frame using direct evaluation")
+            
+            # DEBUG: Log all extracted items to see what text we're getting
+            logger.info("=== DEBUG: All extracted list items ===")
+            for i, item in enumerate(list_items_info['items']):
+                logger.info(f"Item {i}: ProcessID='{item['processId']}', Text='{item['text'][:100]}...'")
+            logger.info("=== END DEBUG ===")
             
             # Process all list items, not just the first one
             rows_to_process = []

@@ -162,7 +162,7 @@ async def _run_handler_async(
                 # Initialize browser
                 logger.info("Initializing browser...")
                 browser = await playwright.chromium.launch(
-                    headless=True,  # Set to False for debugging
+                    headless=False,  # Set to False for debugging
                     args=['--start-maximized']
                 )
                 context = await browser.new_context(
@@ -257,11 +257,11 @@ async def _run_handler_async(
                             except Exception as extract_error:
                                 logger.warning(f"Error extracting processo information: {extract_error}. Not adding to processed list yet.")
                 
-                if not licitacoes_to_process:
-                    logger.info("Results table not found or empty. No items to process.")
-                
                 except Exception as e:
                     logger.error(f"Error collecting results: {e}")
+                
+                if not licitacoes_to_process:
+                    logger.info("Results table not found or empty. No items to process.")
                 
                 # Process each matching tender
                 logger.info(f"Processing {len(licitacoes_to_process)} matching items...")

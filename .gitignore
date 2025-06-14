@@ -16,6 +16,10 @@ __pycache__/
 !config/*.json
 !tests/**/*.json
 
+# Explicit service account keys
+service-account-key.json
+editalgcp-4ede208dffec.json
+
 # Analysis results and logs
 **/analysis_results/
 **/logs/

@@ -583,24 +583,44 @@ class EditalAnalyzer:
         # Start with the first data object
         merged = json_data_list[0].copy() if json_data_list else {}
         
-        # Merge specifications and items from all documents
+        # Merge specifications, items, and financial requirements from all documents
         merged_specifications = {}
         merged_items = {}
+        merged_financial_requirements = []
+        merged_lotes = {}
         
         for json_data in json_data_list:
             # Merge technical specifications
             if json_data.get('technical_specifications'):
                 merged_specifications.update(json_data['technical_specifications'])
             
-            # Merge items from lotes, preserving detailed specifications
+            # Merge financial requirements
+            if json_data.get('financial_requirements'):
+                for req in json_data['financial_requirements']:
+                    if req not in merged_financial_requirements:
+                        merged_financial_requirements.append(req)
+            
+            # Merge ALL lotes, preserving detailed specifications
             if json_data.get('lotes'):
                 for lote in json_data['lotes']:
+                    lote_num = lote.get('lote_number', '1')
+                    
+                    # Initialize lote if not exists
+                    if lote_num not in merged_lotes:
+                        merged_lotes[lote_num] = {
+                            'lote_number': lote_num,
+                            'description': lote.get('description', ''),
+                            'total_value': lote.get('total_value'),
+                            'items': {}
+                        }
+                    
+                    # Merge items within this lote
                     if lote.get('items'):
                         for item in lote['items']:
                             item_num = item.get('item_number')
                             if item_num:
                                 # Keep the item with the most detailed specification
-                                existing_item = merged_items.get(item_num)
+                                existing_item = merged_lotes[lote_num]['items'].get(item_num)
                                 item_spec = item.get('specifications') or ''
                                 existing_spec = existing_item.get('specifications') or '' if existing_item else ''
                                 
@@ -609,16 +629,38 @@ class EditalAnalyzer:
                                 existing_spec_len = len(str(existing_spec)) if existing_spec else 0
                                 
                                 if not existing_item or item_spec_len > existing_spec_len:
-                                    merged_items[item_num] = item
+                                    merged_lotes[lote_num]['items'][item_num] = item
         
         # Update merged data
         merged['technical_specifications'] = merged_specifications
-        if merged_items:
-            merged['lotes'] = [{
-                'lote_number': '1',
-                'description': merged.get('object_description', ''),
-                'items': list(merged_items.values())
-            }]
+        merged['financial_requirements'] = merged_financial_requirements
+        
+        # Merge delivery information
+        merged_delivery = {}
+        for json_data in json_data_list:
+            if json_data.get('delivery_info'):
+                delivery = json_data['delivery_info']
+                if delivery.get('delivery_address') and not merged_delivery.get('delivery_address'):
+                    merged_delivery['delivery_address'] = delivery['delivery_address']
+                if delivery.get('delivery_schedule'):
+                    if 'delivery_schedule' not in merged_delivery:
+                        merged_delivery['delivery_schedule'] = []
+                    for schedule in delivery['delivery_schedule']:
+                        if schedule not in merged_delivery['delivery_schedule']:
+                            merged_delivery['delivery_schedule'].append(schedule)
+                if delivery.get('total_delivery_time'):
+                    merged_delivery['total_delivery_time'] = delivery['total_delivery_time']
+        
+        if merged_delivery:
+            merged['delivery_info'] = merged_delivery
+        
+        # Convert merged lotes back to list format
+        if merged_lotes:
+            lotes_list = []
+            for lote_num, lote_data in sorted(merged_lotes.items()):
+                lote_data['items'] = list(lote_data['items'].values())
+                lotes_list.append(lote_data)
+            merged['lotes'] = lotes_list
         
         return merged
     
@@ -684,6 +726,13 @@ class EditalAnalyzer:
                 if financial.get('budget_notes'):
                     md_content.append(f"- **Observações:** {financial['budget_notes']}")
             
+            # Financial requirements for participants
+            if merged_data.get('financial_requirements'):
+                md_content.append("")
+                md_content.append("### 💼 **Requisitos Financeiros para Participação:**")
+                for req in merged_data['financial_requirements']:
+                    md_content.append(f"- {req}")
+            
             # If no financial info found
             if not merged_data.get('estimated_total_value') and not any(financial.values() if financial else []):
                 md_content.append("⚠️ **NENHUMA INFORMAÇÃO FINANCEIRA ESPECÍFICA ENCONTRADA**")
@@ -693,41 +742,89 @@ class EditalAnalyzer:
             
             md_content.append("")
         
-        # CRUCIAL: Detailed specifications table with REAL data
-        if merged_data.get('lotes') and merged_data['lotes'][0].get('items'):
+        # CRUCIAL: Detailed specifications table with REAL data from ALL LOTES
+        if merged_data.get('lotes'):
             md_content.append("## 🔧 ESPECIFICAÇÕES TÉCNICAS DETALHADAS")
             md_content.append("*Especificações extraídas e preservadas dos documentos originais*")
             md_content.append("")
-            md_content.append("| Item | Descrição | Especificação |")
-            md_content.append("|------|-----------|---------------|")
             
-            # Sort items by item number
-            items = merged_data['lotes'][0]['items']
-            items_sorted = sorted(items, key=lambda x: int(x.get('item_number', '0')) if x.get('item_number', '').isdigit() else 999)
+            # Calculate total quantities for summary
+            total_items = 0
+            total_quantity = 0
+            for lote in merged_data['lotes']:
+                if lote.get('items'):
+                    total_items += len(lote['items'])
+                    for item in lote['items']:
+                        qty_str = item.get('quantity', '0')
+                        try:
+                            # Extract numeric part from quantity string
+                            qty_num = float(qty_str.replace(',', '.').split()[0]) if qty_str and qty_str != 'N/A' else 0
+                            total_quantity += qty_num
+                        except:
+                            pass
             
-            for item in items_sorted:
-                item_num = item.get('item_number', '')
-                description = item.get('description', '')
-                specification = item.get('specifications', 'Não especificado')
-                
-                # Ensure we show actual specification data
-                if specification and specification != 'Não especificado':
-                    # Clean up the specification for table display
-                    specification = specification.replace('|', '\\|')  # Escape pipes for markdown
-                    if len(specification) > 200:
-                        specification = specification[:197] + "..."
-                else:
-                    specification = "A definir"
-                
-                md_content.append(f"| {item_num} | {description} | {specification} |")
+            if total_quantity > 0:
+                md_content.append(f"### 📊 **RESUMO: {total_items} itens, {total_quantity:,.0f} unidades totais**")
+                md_content.append("")
+            
+            md_content.append("| Lote | Item | Descrição | Quantidade | Cronograma Entrega | Especificação |")
+            md_content.append("|------|------|-----------|------------|-------------------|---------------|")
+            
+            # Process ALL lotes, not just the first one
+            for lote in merged_data['lotes']:
+                if lote.get('items'):
+                    lote_num = lote.get('lote_number', 'N/A')
+                    items = lote['items']
+                    items_sorted = sorted(items, key=lambda x: int(x.get('item_number', '0')) if x.get('item_number', '').isdigit() else 999)
+                    
+                    for item in items_sorted:
+                        item_num = item.get('item_number', '')
+                        description = item.get('description', '')
+                        quantity = item.get('quantity', 'N/A')
+                        unit = item.get('unit', '')
+                        specification = item.get('specifications', 'Não especificado')
+                        
+                        # Format quantity with unit
+                        qty_display = f"{quantity} {unit}" if unit else quantity
+                        
+                        # Format delivery schedule
+                        delivery_schedule = item.get('delivery_schedule', [])
+                        if delivery_schedule and isinstance(delivery_schedule, list):
+                            schedule_parts = []
+                            for schedule in delivery_schedule:
+                                if isinstance(schedule, dict):
+                                    qty = schedule.get('quantity', '')
+                                    days = schedule.get('deadline_days', '')
+                                    if qty and days:
+                                        schedule_parts.append(f"{qty} em {days}d")
+                            schedule_display = "; ".join(schedule_parts) if schedule_parts else "N/A"
+                        else:
+                            schedule_display = "N/A"
+                        
+                        # Ensure we show actual specification data
+                        if specification and specification != 'Não especificado':
+                            # Clean up the specification for table display
+                            specification = specification.replace('|', '\\|')  # Escape pipes for markdown
+                            if len(specification) > 120:
+                                specification = specification[:117] + "..."
+                        else:
+                            specification = "A definir"
+                        
+                        # Truncate long descriptions
+                        if len(description) > 80:
+                            description = description[:77] + "..."
+                        
+                        md_content.append(f"| {lote_num} | {item_num} | {description} | {qty_display} | {schedule_display} | {specification} |")
             
             md_content.append("")
         
-        # Additional technical specifications
+        # Additional technical specifications (NON-financial)
         if merged_data.get('technical_specifications'):
-            md_content.append("## 📋 ESPECIFICAÇÕES ADICIONAIS")
+            md_content.append("## 📋 ESPECIFICAÇÕES TÉCNICAS ADICIONAIS")
             for key, value in merged_data['technical_specifications'].items():
-                md_content.append(f"- **{key.replace('_', ' ').title()}:** {value}")
+                # Skip financial requirements that should be in financial section
+                if not any(fin_word in key.lower() for fin_word in ['liquidez', 'endividamento', 'financeiro', 'garantia']):
+                    md_content.append(f"- **{key.replace('_', ' ').title()}:** {value}")
             md_content.append("")
         
         # Requirements
@@ -743,6 +840,32 @@ class EditalAnalyzer:
             for criteria in merged_data['evaluation_criteria']:
                 md_content.append(f"- {criteria}")
             md_content.append("")
+        
+        # Delivery information
+        if merged_data.get('delivery_info'):
+            delivery = merged_data['delivery_info']
+            if any(delivery.values()):
+                md_content.append("## 🚚 INFORMAÇÕES DE ENTREGA")
+                
+                if delivery.get('delivery_address'):
+                    md_content.append(f"- **Local de Entrega:** {delivery['delivery_address']}")
+                
+                if delivery.get('delivery_schedule'):
+                    md_content.append("- **Cronograma de Entrega:**")
+                    for schedule in delivery['delivery_schedule']:
+                        if isinstance(schedule, dict):
+                            qty = schedule.get('quantity', '')
+                            days = schedule.get('deadline_days', '')
+                            notes = schedule.get('notes', '')
+                            line = f"  - **{qty} unidades** em **{days} dias**"
+                            if notes:
+                                line += f" ({notes})"
+                            md_content.append(line)
+                
+                if delivery.get('total_delivery_time'):
+                    md_content.append(f"- **Prazo Total:** {delivery['total_delivery_time']}")
+                
+                md_content.append("")
         
         # Contact info
         if merged_data.get('contact_info') and any(merged_data['contact_info'].values()):
@@ -1087,22 +1210,34 @@ class EditalAnalyzer:
             
             # Enhanced structured prompt for comprehensive data extraction with financial focus
             prompt = """
-            TAREFA: Analisar documento de licitação/processo e extrair informações estruturadas em formato JSON com FOCO ESPECIAL EM VALORES FINANCEIROS.
+            TAREFA: Analisar documento de licitação/processo e extrair informações estruturadas em formato JSON com FOCO ESPECIAL EM VALORES FINANCEIROS E QUANTIDADES.
 
             INSTRUÇÕES IMPORTANTES:
             1. Procure informações em TODO o documento, incluindo anexos, termos de referência, editais, atas, etc.
             2. Para tabelas de itens, extraia TODOS os dados disponíveis: item, descrição, quantidade, unidade, valor unitário, valor total
-            3. Se encontrar múltiplos lotes, organize-os separadamente
+            3. Se encontrar múltiplos lotes, organize-os separadamente - EXTRAIA TODOS OS LOTES, não apenas o primeiro!
             4. Para valores monetários, mantenha o formato original (R$ X.XXX,XX)
             5. Para datas, use formato DD/MM/AAAA quando possível
+            6. QUANTIDADES: procure intensivamente por quantidades (ex: 500 unidades, 1000 metros, etc.)
 
-            ⚠️ ATENÇÃO ESPECIAL PARA VALORES FINANCEIROS:
+            ⚠️ ATENÇÃO ESPECIAL PARA VALORES FINANCEIROS E QUANTIDADES:
             - Procure ATENTAMENTE por qualquer valor em R$ (Real) ou US$ (Dólar) em TODO o documento
             - Valores podem aparecer como: R$ 1.000,00 | R$ 1000,00 | 1.000,00 reais | mil reais | US$ 500.00
             - Verifique seções como: orçamento, planilha de custos, valor estimado, preço máximo, dotação orçamentária
             - Identifique se é valor UNITÁRIO, TOTAL, POR LOTE, ou GLOBAL do processo
             - Inclua valores de garantia, seguros, multas se mencionados
             - Se não encontrar valores explícitos, procure por termos como "conforme orçamento anexo", "valor a ser definido", "sigilo orçamentário"
+            
+            🚚 ATENÇÃO ESPECIAL PARA CRONOGRAMAS DE ENTREGA:
+            - Procure intensivamente por cronogramas de entrega, delivery schedules, prazos de entrega
+            - Capture TODAS as quantidades e prazos (ex: 200 unidades em 60 dias, 150 em 90 dias)
+            - Números de dias, meses, prazos são CRÍTICOS para o processo
+            - Procure por tabelas com "Qtde", "Quantidade", "Prazo", "Dias", "Cronograma"
+            
+            ⚠️ SEPARAÇÃO DE INFORMAÇÕES FINANCEIRAS:
+            - financial_details = valores monetários do orçamento (R$, US$, preços)
+            - financial_requirements = requisitos financeiros para participantes (liquidez, endividamento, garantias)
+            - technical_specifications = especificações técnicas do produto/serviço (não financeiras)
 
             RETORNE UM JSON VÁLIDO com a seguinte estrutura:
             {
@@ -1121,6 +1256,9 @@ class EditalAnalyzer:
                 "financial_source": "string - onde foi encontrada a informação financeira (ex: planilha anexa, orçamento detalhado)",
                 "budget_notes": "string - observações sobre sigilo, estimativas, etc."
               },
+              "financial_requirements": [
+                "string - requisitos financeiros para participação (liquidez, endividamento, garantias, etc.)"
+              ],
               "participation_requirements": [
                 "string - requisito 1",
                 "string - requisito 2"
@@ -1138,10 +1276,17 @@ class EditalAnalyzer:
                     {
                       "item_number": "string",
                       "description": "string - descrição completa do item",
-                      "quantity": "string - quantidade",
-                      "unit": "string - unidade",
+                      "quantity": "string - quantidade TOTAL solicitada (ex: 500, 1000)",
+                      "unit": "string - unidade (UN, M, KG, etc.)",
                       "estimated_value": "string - valor unitário estimado",
-                      "specifications": "string - especificações técnicas resumidas"
+                      "specifications": "string - especificações técnicas resumidas",
+                      "delivery_schedule": [
+                        {
+                          "quantity": "string - quantidade parcial (ex: 200)",
+                          "deadline_days": "string - prazo em dias (ex: 60, 90, 120)",
+                          "notes": "string - observações sobre a entrega"
+                        }
+                      ]
                     }
                   ]
                 }
@@ -1155,6 +1300,17 @@ class EditalAnalyzer:
                 "phone": "string - telefone", 
                 "email": "string - email",
                 "website": "string - site"
+              },
+              "delivery_info": {
+                "delivery_address": "string - local de entrega",
+                "delivery_schedule": [
+                  {
+                    "quantity": "string - quantidade",
+                    "deadline_days": "string - prazo em dias",
+                    "notes": "string - observações"
+                  }
+                ],
+                "total_delivery_time": "string - prazo total máximo"
               },
               "documents_analyzed": [
                 "nome do documento/seção analisada"

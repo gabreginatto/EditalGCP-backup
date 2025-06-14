@@ -11,6 +11,12 @@
 #   - Any other company-specific parameters.
 
 COMPANY_CONFIG = {
+    "SANEPAR": {
+        "target_url": "https://licitacoes.sanepar.com.br/", 
+        "gdrive_folder_id": "15Lko7_q9d9G1m1NFsvzmR1FSKgj-b2tG",
+        "notion_database_id": "2110e84fecbd80c59835d0d6cc2e7b80",
+        "handler_keywords": ["edital", "licitacao"],
+    },
     "EXAMPLE_COMPANY_1": {
         "target_url": "https://www.example-company1.com/tenders",
         "gdrive_folder_id": "your_gdrive_folder_id_for_example_company_1",

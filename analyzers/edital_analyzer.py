@@ -810,9 +810,15 @@ class EditalAnalyzer:
                         else:
                             specification = "A definir"
                         
-                        # Truncate long descriptions
+                        # Create concise one-liner for budget PDFs or truncate long descriptions
                         if len(description) > 80:
-                            description = description[:77] + "..."
+                            # Check if this is a concise format already (contains qty and days)
+                            if " - Qty:" in description and " - Prazo:" in description:
+                                # Already concise, keep as is
+                                pass
+                            else:
+                                # Truncate long descriptions
+                                description = description[:77] + "..."
                         
                         md_content.append(f"| {lote_num} | {item_num} | {description} | {qty_display} | {schedule_display} | {specification} |")
             
@@ -1219,6 +1225,10 @@ class EditalAnalyzer:
             4. Para valores monetários, mantenha o formato original (R$ X.XXX,XX)
             5. Para datas, use formato DD/MM/AAAA quando possível
             6. QUANTIDADES: procure intensivamente por quantidades (ex: 500 unidades, 1000 metros, etc.)
+            7. LOTES EM PLANILHAS DE ORÇAMENTO: Para PDFs de planilha de orçamento, crie descrições CONCISAS de uma linha por lote
+               - Formato: "Lote X: [produto principal] - Qty: [quantidade] - Prazo: [dias] dias"
+               - Exemplo: "Lote 1: Meio cultura microbiologia - Qty: 9 UN - Prazo: 30-60 dias"
+               - IGNORE endereços de entrega para manter concisão
 
             ⚠️ ATENÇÃO ESPECIAL PARA VALORES FINANCEIROS E QUANTIDADES:
             - Procure ATENTAMENTE por qualquer valor em R$ (Real) ou US$ (Dólar) em TODO o documento
@@ -1275,7 +1285,7 @@ class EditalAnalyzer:
                   "items": [
                     {
                       "item_number": "string",
-                      "description": "string - descrição completa do item",
+                      "description": "string - descrição CONCISA em uma linha para planilhas de orçamento (ex: 'Meio cultura XLD - 3 UN - 30 dias')",
                       "quantity": "string - quantidade TOTAL solicitada (ex: 500, 1000)",
                       "unit": "string - unidade (UN, M, KG, etc.)",
                       "estimated_value": "string - valor unitário estimado",
@@ -1328,7 +1338,16 @@ class EditalAnalyzer:
             Documento para análise:
             """
             
-            # Increase the character limit for Gemini 2.5 Flash which has larger context window
+            # Check if this is a budget PDF that needs chunking for multiple lotes
+            is_budget_pdf = ("planilha" in text.lower() and "orçamento" in text.lower()) or \
+                           ("lote" in text.lower() and text.lower().count("lote") > 10)
+            
+            if is_budget_pdf and len(text) > 20000:
+                # Use chunking strategy for budget PDFs with multiple lotes
+                logger.info(f"Budget PDF detected with {len(text)} characters. Using chunking strategy...")
+                return await self._analyze_budget_pdf_chunked(prompt, text)
+            
+            # Standard processing for other documents
             max_chars = 1000000  # Gemini 2.5 Flash supports much larger inputs
             if len(text) > max_chars:
                 # For very large documents, take strategic sections
@@ -1350,7 +1369,7 @@ class EditalAnalyzer:
                 lambda: self.model.generate_content(
                     prompt + text,
                     generation_config={
-                        "max_output_tokens": 8192,  # Increased for structured JSON output
+                        "max_output_tokens": 8192,  # Maximum for Gemini 2.0 Flash (up to 8193)
                         "temperature": 0.1,  # Lower for more consistent structured output
                         "top_p": 0.8,
                         "top_k": 20
@@ -1383,6 +1402,207 @@ class EditalAnalyzer:
             logger.error(f"Error analyzing text with Gemini: {e}")
             logger.error(traceback.format_exc())
             return f"Analysis failed due to an error: {str(e)}"
+    
+    async def _analyze_budget_pdf_chunked(self, prompt: str, text: str) -> str:
+        """
+        Analyze budget PDF with chunking strategy to capture all lotes.
+        
+        Args:
+            prompt: Base analysis prompt
+            text: Full text from budget PDF
+            
+        Returns:
+            Consolidated analysis result
+        """
+        try:
+            # Create a specialized prompt for budget PDF chunks
+            chunk_prompt = """
+            TAREFA ESPECIAL: Analisar CHUNK de planilha orçamentária e extrair TODOS os lotes encontrados.
+            
+            FOCO EXCLUSIVO:
+            - Extrair TODOS os lotes mencionados no chunk
+            - Para cada lote: número, itens, quantidades, prazos de entrega
+            - Manter descrições CONCISAS: "Lote X: [produto] - Qty: [quantidade] - Prazo: [dias]d"
+            - IGNORAR endereços de entrega
+            
+            RETORNE JSON VÁLIDO com esta estrutura:
+            {
+              "chunk_id": "string - identificador do chunk",
+              "lotes": [
+                {
+                  "lote_number": "string - número do lote",
+                  "description": "string - descrição concisa do lote",
+                  "items": [
+                    {
+                      "item_number": "string",
+                      "description": "string - descrição concisa em uma linha",
+                      "quantity": "string - quantidade",
+                      "unit": "string - unidade",
+                      "delivery_schedule": [
+                        {
+                          "quantity": "string - quantidade parcial",
+                          "deadline_days": "string - prazo em dias"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+            
+            Chunk para análise:
+            """
+            
+            # Split text into chunks that can fit within token limits
+            chunks = self._create_budget_chunks(text)
+            logger.info(f"Split budget PDF into {len(chunks)} chunks")
+            
+            all_chunk_results = []
+            
+            # Process each chunk
+            for i, chunk in enumerate(chunks):
+                try:
+                    logger.info(f"Processing budget chunk {i+1}/{len(chunks)} ({len(chunk)} chars)")
+                    
+                    # Run analysis on chunk
+                    loop = asyncio.get_event_loop()
+                    response = await loop.run_in_executor(
+                        None,
+                        lambda c=chunk, idx=i: self.model.generate_content(
+                            chunk_prompt + f"\nCHUNK_{idx+1}:\n" + c,
+                            generation_config={
+                                "max_output_tokens": 8192,
+                                "temperature": 0.1,
+                                "top_p": 0.8,
+                                "top_k": 20
+                            }
+                        )
+                    )
+                    
+                    if hasattr(response, 'text'):
+                        # Parse chunk result
+                        chunk_data = self._parse_json_response(response.text)
+                        if chunk_data and chunk_data.get('lotes'):
+                            all_chunk_results.append(chunk_data)
+                            logger.info(f"Chunk {i+1} extracted {len(chunk_data['lotes'])} lotes")
+                        else:
+                            logger.warning(f"Chunk {i+1} failed to extract valid lote data")
+                    
+                except Exception as e:
+                    logger.error(f"Error processing chunk {i+1}: {e}")
+                    continue
+            
+            # Consolidate all chunk results
+            consolidated_data = self._consolidate_budget_chunks(all_chunk_results)
+            
+            if consolidated_data:
+                logger.info(f"Successfully consolidated {len(consolidated_data.get('lotes', []))} lotes from chunks")
+                self._last_parsed_json = consolidated_data
+                return self._create_structured_report(consolidated_data)
+            else:
+                logger.warning("Failed to consolidate chunk data, falling back to truncated analysis")
+                # Fallback to standard analysis with truncated text
+                return await self._analyze_with_gemini_standard(prompt, text[:50000])
+                
+        except Exception as e:
+            logger.error(f"Error in chunked budget analysis: {e}")
+            logger.error(traceback.format_exc())
+            return f"Chunked analysis failed: {str(e)}"
+    
+    def _create_budget_chunks(self, text: str) -> List[str]:
+        """Create smart chunks from budget PDF text."""
+        chunks = []
+        
+        # Look for lote boundaries in the text
+        lote_pattern = r'(?i)lote\s+(\d+)'
+        import re
+        lote_matches = list(re.finditer(lote_pattern, text))
+        
+        if len(lote_matches) > 1:
+            # Split by lote boundaries
+            logger.info(f"Found {len(lote_matches)} lote markers, splitting by lotes")
+            
+            chunk_size = 35000  # Conservative chunk size
+            current_chunk = ""
+            
+            for i, match in enumerate(lote_matches):
+                # Get text from current lote to next lote (or end)
+                start_pos = match.start()
+                end_pos = lote_matches[i + 1].start() if i + 1 < len(lote_matches) else len(text)
+                lote_text = text[start_pos:end_pos]
+                
+                # If adding this lote would exceed chunk size, start new chunk
+                if current_chunk and len(current_chunk + lote_text) > chunk_size:
+                    chunks.append(current_chunk)
+                    current_chunk = lote_text
+                else:
+                    current_chunk += lote_text
+            
+            # Add final chunk
+            if current_chunk:
+                chunks.append(current_chunk)
+        else:
+            # Fallback: split by character count
+            logger.info("No clear lote boundaries found, using character-based chunking")
+            chunk_size = 35000
+            for i in range(0, len(text), chunk_size):
+                chunks.append(text[i:i + chunk_size])
+        
+        return chunks
+    
+    def _consolidate_budget_chunks(self, chunk_results: List[Dict]) -> Optional[Dict]:
+        """Consolidate results from multiple budget chunks."""
+        if not chunk_results:
+            return None
+        
+        consolidated = {
+            "processo_id": "CONSOLIDATED_BUDGET",
+            "organization": "Consolidated from budget chunks",
+            "object_description": "Multi-lote procurement from budget analysis",
+            "lotes": []
+        }
+        
+        # Merge all lotes from chunks
+        seen_lotes = set()
+        for chunk_data in chunk_results:
+            for lote in chunk_data.get('lotes', []):
+                lote_num = lote.get('lote_number')
+                if lote_num and lote_num not in seen_lotes:
+                    consolidated['lotes'].append(lote)
+                    seen_lotes.add(lote_num)
+                elif lote_num in seen_lotes:
+                    # Merge items from duplicate lotes
+                    existing_lote = next((l for l in consolidated['lotes'] if l.get('lote_number') == lote_num), None)
+                    if existing_lote and lote.get('items'):
+                        existing_lote.setdefault('items', []).extend(lote['items'])
+        
+        # Sort lotes by number
+        try:
+            consolidated['lotes'].sort(key=lambda x: int(x.get('lote_number', '0')))
+        except:
+            pass
+        
+        return consolidated
+    
+    async def _analyze_with_gemini_standard(self, prompt: str, text: str) -> str:
+        """Standard Gemini analysis (non-chunked)."""
+        loop = asyncio.get_event_loop()
+        response = await loop.run_in_executor(
+            None,
+            lambda: self.model.generate_content(
+                prompt + text,
+                generation_config={
+                    "max_output_tokens": 8192,
+                    "temperature": 0.1,
+                    "top_p": 0.8,
+                    "top_k": 20
+                }
+            )
+        )
+        
+        if hasattr(response, 'text'):
+            return response.text
+        return str(response)
     
     def _parse_json_response(self, response_text: str) -> Optional[Dict[str, Any]]:
         """

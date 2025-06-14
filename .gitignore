@@ -16,6 +16,15 @@ __pycache__/
 !config/*.json
 !tests/**/*.json
 
+# Sensitive service account keys
+service-account-key.json
+/Users/gabrielreginatto/Desktop/Code/EditalGCP/service-account-key.json
+
+# Environment variables
+FLASK_APP_SECURITY_TOKEN
+NOTION_TOKEN
+GDRIVE_SA_KEY_PATH
+
 # Analysis results and logs
 **/analysis_results/
 **/logs/

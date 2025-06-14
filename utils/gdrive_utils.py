@@ -66,7 +66,12 @@ def upload_file_to_gdrive(service, file_path: str, folder_id: str, file_name: st
         'name': file_name,
         'parents': [folder_id]
     }
-    media = MediaFileUpload(file_path, resumable=True)
+    
+    # Use simple upload for files smaller than 5MB, resumable for larger files
+    file_size = os.path.getsize(file_path)
+    use_resumable = file_size > 5 * 1024 * 1024  # 5MB threshold
+    
+    media = MediaFileUpload(file_path, resumable=use_resumable)
     
     try:
         file = service.files().create(
@@ -79,6 +84,53 @@ def upload_file_to_gdrive(service, file_path: str, folder_id: str, file_name: st
         raise GDriveError(f"An API error occurred during file upload: {error}") from error
     except Exception as e:
         raise GDriveError(f"An unexpected error occurred during file upload: {e}") from e
+
+def create_folder_in_gdrive(service, folder_name: str, parent_folder_id: str) -> str | None:
+    """
+    Creates a new folder in Google Drive within a specified parent folder.
+
+    Args:
+        service: Authorized Google Drive API service instance.
+        folder_name: The name of the folder to create.
+        parent_folder_id: The ID of the parent folder where the new folder will be created.
+
+    Returns:
+        The folder ID of the created folder, or None if creation fails.
+
+    Raises:
+        GDriveError: If the API request fails.
+    """
+    try:
+        # First check if folder already exists
+        query = f"name='{folder_name}' and parents in '{parent_folder_id}' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+        results = service.files().list(
+            q=query,
+            fields='files(id, name)'
+        ).execute()
+        
+        existing_folders = results.get('files', [])
+        if existing_folders:
+            # Folder already exists, return its ID
+            return existing_folders[0]['id']
+        
+        # Create new folder
+        folder_metadata = {
+            'name': folder_name,
+            'parents': [parent_folder_id],
+            'mimeType': 'application/vnd.google-apps.folder'
+        }
+        
+        folder = service.files().create(
+            body=folder_metadata,
+            fields='id'
+        ).execute()
+        
+        return folder.get('id')
+        
+    except HttpError as error:
+        raise GDriveError(f"An API error occurred while creating folder: {error}") from error
+    except Exception as e:
+        raise GDriveError(f"An unexpected error occurred while creating folder: {e}") from e
 
 def create_shareable_link(service, file_id: str, role: str = 'reader', type: str = 'anyone') -> str | None:
     """
@@ -110,6 +162,80 @@ def create_shareable_link(service, file_id: str, role: str = 'reader', type: str
         raise GDriveError(f"An API error occurred while creating shareable link: {error}") from error
     except Exception as e:
         raise GDriveError(f"An unexpected error occurred while creating shareable link: {e}") from e
+
+def create_organized_folder_name(tender_title: str, processo_id: str) -> str:
+    """
+    Creates an organized folder name based on tender title and process ID.
+    Format: "TITLE_PROCESSO-ID"
+    
+    Args:
+        tender_title: The title/object of the tender
+        processo_id: The process/edital ID
+        
+    Returns:
+        Sanitized folder name safe for Google Drive
+    """
+    import re
+    
+    # Clean and format title
+    clean_title = tender_title.upper().strip()
+    # Remove common prefixes
+    prefixes_to_remove = ['AQUISIÇÃO DE', 'AQUIS DE', 'PREGÃO ELETRÔNICO', 'LICITAÇÃO', 'EDITAL']
+    for prefix in prefixes_to_remove:
+        if clean_title.startswith(prefix):
+            clean_title = clean_title[len(prefix):].strip()
+    
+    # Clean process ID
+    clean_processo = processo_id.replace('/', '-').replace('\\', '-')
+    
+    # Create folder name
+    folder_name = f"{clean_title}_{clean_processo}"
+    
+    # Sanitize for Google Drive (remove invalid characters)
+    folder_name = re.sub(r'[<>:"/\\|?*]', '-', folder_name)
+    folder_name = re.sub(r'\s+', ' ', folder_name)  # Multiple spaces to single
+    folder_name = folder_name.strip()
+    
+    # Limit length to avoid issues
+    if len(folder_name) > 100:
+        folder_name = folder_name[:97] + "..."
+    
+    return folder_name
+
+def upload_with_organized_structure(service, file_path: str, parent_folder_id: str, 
+                                  tender_title: str, processo_id: str, 
+                                  file_name: str | None = None) -> tuple[str | None, str | None]:
+    """
+    Uploads a file to Google Drive with organized folder structure.
+    Creates subfolder: "TENDER_TITLE_PROCESSO-ID" within parent folder.
+    
+    Args:
+        service: Authorized Google Drive API service instance
+        file_path: The local path to the file to be uploaded
+        parent_folder_id: The ID of the parent company folder
+        tender_title: The title/object of the tender
+        processo_id: The process/edital ID
+        file_name: Optional custom filename
+        
+    Returns:
+        Tuple of (file_id, folder_id) or (None, None) if failed
+    """
+    try:
+        # Create organized folder name
+        folder_name = create_organized_folder_name(tender_title, processo_id)
+        
+        # Create or get the organized subfolder
+        organized_folder_id = create_folder_in_gdrive(service, folder_name, parent_folder_id)
+        if not organized_folder_id:
+            raise GDriveError(f"Failed to create organized folder: {folder_name}")
+        
+        # Upload file to the organized folder
+        file_id = upload_file_to_gdrive(service, file_path, organized_folder_id, file_name)
+        
+        return file_id, organized_folder_id
+        
+    except Exception as e:
+        raise GDriveError(f"Failed to upload with organized structure: {e}") from e
 
 if __name__ == '__main__':
     # Example Usage: python -m utils.gdrive_utils

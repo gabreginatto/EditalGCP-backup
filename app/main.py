@@ -7,7 +7,7 @@ from flask import Flask, request, jsonify
 # Assuming utils are in the parent directory and PYTHONPATH is set appropriately or project is structured as a package
 # If running Flask dev server from project root, imports should work.
 from utils.common_utils import create_temp_run_dir, cleanup_temp_dir, CommonUtilsError
-from utils.gdrive_utils import initialize_gdrive_service, upload_file_to_gdrive, create_shareable_link, GDriveError
+from utils.gdrive_utils import initialize_gdrive_service, upload_file_to_gdrive, create_shareable_link, upload_with_organized_structure, GDriveError
 from utils.notion_utils import create_tender_page, NotionAPIError # initialize_notion_client is called within these
 from config.app_config import get_company_config
 
@@ -191,31 +191,69 @@ def trigger_handler_webhook():
                 results["errors"].append(f"Analysis Error ({tender_id}): {e}")
                 tender_data_for_notion["ai_summary"] = f"Error during AI analysis: {e}"
             
-            # Upload ZIP to Drive and get link
-            gdrive_file_id = None
+            # Upload files to Drive with organized structure
+            gdrive_zip_id = None
+            gdrive_analysis_id = None
+            organized_folder_id = None
             if gdrive_service:
                 try:
-                    logger.info(f"Uploading ZIP to Google Drive for tender {tender_id}...")
-                    # TODO: Need gdrive_folder_id, likely from config (Step 12)
-                    # For now, let's assume it's passed in request or hardcoded (bad)
-                    # We'll need to fetch this from app_config.py based on company_id (step 12)
-                    # target_gdrive_folder_id is now fetched from company_cfg earlier
                     if not target_gdrive_folder_id:
                          logger.warning(f"No gdrive_folder_id configured for company {company_id}, cannot upload {tender_id}")
                          results["errors"].append(f"Missing GDrive folder ID in config for {company_id}, upload skipped for {tender_id}.")
                     else:
-                        gdrive_file_name = f"{company_id}_{tender_id.replace('/', '-')}.zip"
-                        gdrive_file_id = upload_file_to_gdrive(gdrive_service, current_zip_path, target_gdrive_folder_id, file_name=gdrive_file_name)
-                        if gdrive_file_id:
-                            logger.info(f"ZIP uploaded to GDrive for tender {tender_id}. File ID: {gdrive_file_id}")
-                            shareable_link = create_shareable_link(gdrive_service, gdrive_file_id)
+                        logger.info(f"Uploading files to Google Drive with organized structure for tender {tender_id}...")
+                        
+                        # Upload ZIP file to organized subfolder
+                        gdrive_zip_name = f"{company_id}_{tender_id.replace('/', '-')}.zip"
+                        gdrive_zip_id, organized_folder_id = upload_with_organized_structure(
+                            gdrive_service, current_zip_path, target_gdrive_folder_id, 
+                            tender_title, tender_id, file_name=gdrive_zip_name
+                        )
+                        
+                        if gdrive_zip_id:
+                            logger.info(f"ZIP uploaded to organized folder for tender {tender_id}. File ID: {gdrive_zip_id}")
+                            shareable_link = create_shareable_link(gdrive_service, gdrive_zip_id)
                             if shareable_link:
-                                tender_data_for_notion["gdrive_link"] = shareable_link
-                                logger.info(f"GDrive shareable link for {tender_id}: {shareable_link}")
+                                tender_data_for_notion["gdrive_zip_url"] = shareable_link
+                                logger.info(f"GDrive ZIP shareable link for {tender_id}: {shareable_link}")
                             else:
-                                results["errors"].append(f"Failed to create GDrive shareable link for {tender_id} (File ID: {gdrive_file_id})")
+                                results["errors"].append(f"Failed to create GDrive ZIP shareable link for {tender_id} (File ID: {gdrive_zip_id})")
                         else:
                             results["errors"].append(f"Failed to upload ZIP to GDrive for tender {tender_id}")
+                        
+                        # Look for and upload analysis markdown file
+                        analysis_dir = os.path.join(os.path.dirname(current_zip_path), "analysis_results")
+                        if os.path.exists(analysis_dir):
+                            # Find the most recent consolidated markdown file
+                            markdown_files = [f for f in os.listdir(analysis_dir) if f.endswith('.md') and 'consolidated' in f]
+                            if markdown_files:
+                                # Sort by modification time to get the most recent
+                                markdown_files.sort(key=lambda x: os.path.getmtime(os.path.join(analysis_dir, x)), reverse=True)
+                                latest_markdown = markdown_files[0]
+                                markdown_path = os.path.join(analysis_dir, latest_markdown)
+                                
+                                # Upload markdown file to the same organized folder
+                                gdrive_analysis_name = f"analysis_{company_id}_{tender_id.replace('/', '-')}.md"
+                                gdrive_analysis_id = upload_file_to_gdrive(
+                                    gdrive_service, markdown_path, organized_folder_id, 
+                                    file_name=gdrive_analysis_name
+                                )
+                                
+                                if gdrive_analysis_id:
+                                    logger.info(f"Analysis markdown uploaded for tender {tender_id}. File ID: {gdrive_analysis_id}")
+                                    analysis_shareable_link = create_shareable_link(gdrive_service, gdrive_analysis_id)
+                                    if analysis_shareable_link:
+                                        tender_data_for_notion["gdrive_analysis_url"] = analysis_shareable_link
+                                        logger.info(f"GDrive analysis shareable link for {tender_id}: {analysis_shareable_link}")
+                                    else:
+                                        results["errors"].append(f"Failed to create GDrive analysis shareable link for {tender_id}")
+                                else:
+                                    results["errors"].append(f"Failed to upload analysis markdown to GDrive for {tender_id}")
+                            else:
+                                logger.warning(f"No consolidated markdown file found for tender {tender_id}")
+                        else:
+                            logger.warning(f"Analysis results directory not found for tender {tender_id}")
+                            
                 except (GDriveError, FileNotFoundError) as e:
                     logger.error(f"Error with GDrive for tender {tender_id}: {e}", exc_info=True)
                     results["errors"].append(f"GDrive Error ({tender_id}): {e}")
@@ -235,14 +273,17 @@ def trigger_handler_webhook():
                     ai_summary=tender_data_for_notion.get("ai_summary"),
                     status=tender_data_for_notion["status"],
                     company_id=tender_data_for_notion["company_id"],
-                    gdrive_link=tender_data_for_notion.get("gdrive_link")
+                    gdrive_link=tender_data_for_notion.get("gdrive_zip_url"),
+                    markdown_gdrive_link=tender_data_for_notion.get("gdrive_analysis_url")
                 )
                 logger.info(f"Notion page created for {tender_id}. Page ID: {notion_page.get('id')}")
                 processed_tenders_info.append({
                     "tender_id": tender_id,
+                    "title": tender_title,
                     "notion_page_id": notion_page.get('id'),
                     "notion_page_url": notion_page.get('url'),
-                    "gdrive_file_id": gdrive_file_id
+                    "gdrive_zip_url": tender_data_for_notion.get("gdrive_zip_url"),
+                    "gdrive_analysis_url": tender_data_for_notion.get("gdrive_analysis_url")
                 })
             except NotionAPIError as e:
                 logger.error(f"Error creating Notion page for tender {tender_id}: {e}", exc_info=True)

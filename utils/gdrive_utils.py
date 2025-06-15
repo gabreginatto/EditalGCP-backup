@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -11,22 +12,27 @@ class GDriveError(Exception):
     """Custom exception for Google Drive API errors."""
     pass
 
-def initialize_gdrive_service():
+def initialize_gdrive_service(key_path: str = None):
     """
     Initializes and returns the Google Drive API service client
     using credentials from a service account JSON file.
-    The path to the JSON file is expected in the 'GDRIVE_SA_KEY_PATH' environment variable.
+    The path to the JSON file can be provided directly or via 'GDRIVE_SA_KEY_PATH' environment variable.
+
+    Args:
+        key_path: Optional path to service account JSON file. If not provided, uses GDRIVE_SA_KEY_PATH env var.
 
     Returns:
         A Google Drive API service object.
 
     Raises:
-        ValueError: If the environment variable is not set or the file doesn't exist.
+        ValueError: If the key path is not provided and environment variable is not set or the file doesn't exist.
         GDriveError: If there's an issue building the service.
     """
-    key_path = os.getenv("GDRIVE_SA_KEY_PATH")
     if not key_path:
-        raise ValueError("GDRIVE_SA_KEY_PATH environment variable not set.")
+        key_path = os.getenv("GDRIVE_SA_KEY_PATH")
+        if not key_path:
+            raise ValueError("Key path not provided and GDRIVE_SA_KEY_PATH environment variable not set.")
+    
     if not os.path.exists(key_path):
         raise ValueError(f"Service account key file not found at: {key_path}")
 
@@ -80,6 +86,37 @@ def upload_file_to_gdrive(service, file_path: str, folder_id: str, file_name: st
     except Exception as e:
         raise GDriveError(f"An unexpected error occurred during file upload: {e}") from e
 
+def create_folder(service, folder_name: str, parent_folder_id: str) -> str:
+    """
+    Creates a new folder in Google Drive.
+
+    Args:
+        service: Authorized Google Drive API service instance.
+        folder_name: Name of the folder to create.
+        parent_folder_id: ID of the parent folder where the new folder will be created.
+
+    Returns:
+        The folder ID of the created folder.
+
+    Raises:
+        GDriveError: If the API request fails.
+    """
+    try:
+        folder_metadata = {
+            'name': folder_name,
+            'mimeType': 'application/vnd.google-apps.folder',
+            'parents': [parent_folder_id]
+        }
+        folder = service.files().create(
+            body=folder_metadata,
+            fields='id'
+        ).execute()
+        return folder.get('id')
+    except HttpError as error:
+        raise GDriveError(f"An API error occurred while creating folder: {error}") from error
+    except Exception as e:
+        raise GDriveError(f"An unexpected error occurred while creating folder: {e}") from e
+
 def create_shareable_link(service, file_id: str, role: str = 'reader', type: str = 'anyone') -> str | None:
     """
     Creates a shareable link for a file in Google Drive, making it publicly readable.
@@ -110,6 +147,80 @@ def create_shareable_link(service, file_id: str, role: str = 'reader', type: str
         raise GDriveError(f"An API error occurred while creating shareable link: {error}") from error
     except Exception as e:
         raise GDriveError(f"An unexpected error occurred while creating shareable link: {e}") from e
+
+def upload_tender_files(zip_path: str, markdown_path: str, object_name: str, process_number: str, 
+                       parent_folder_id: str = "15Lko7_q9d9G1m1NFsvzmR1FSKgj-b2tG",
+                       key_path: str = "/Users/gabrielreginatto/Downloads/editalgcp-0ccee53152a1.json") -> dict:
+    """
+    Uploads ZIP and markdown files for a tender to Google Drive, creating a subfolder.
+
+    Args:
+        zip_path: Path to the ZIP file to upload.
+        markdown_path: Path to the markdown file to upload.
+        object_name: Name of the tender object.
+        process_number: Process number for the tender.
+        parent_folder_id: ID of the parent Google Drive folder. Defaults to the specified folder.
+        key_path: Path to the service account JSON file.
+
+    Returns:
+        Dictionary with upload results containing folder_id, zip_file_id, markdown_file_id, and shareable links.
+
+    Raises:
+        FileNotFoundError: If the files to upload don't exist.
+        GDriveError: If API requests fail.
+    """
+    # Validate files exist
+    if not os.path.exists(zip_path):
+        raise FileNotFoundError(f"ZIP file not found: {zip_path}")
+    if not os.path.exists(markdown_path):
+        raise FileNotFoundError(f"Markdown file not found: {markdown_path}")
+    
+    try:
+        # Initialize Google Drive service
+        service = initialize_gdrive_service(key_path)
+        
+        # Create subfolder name: "{object_name}_{creation_date}"
+        creation_date = datetime.now().strftime("%Y-%m-%d")
+        folder_name = f"{object_name}_{creation_date}"
+        
+        # Create subfolder
+        folder_id = create_folder(service, folder_name, parent_folder_id)
+        print(f"Created folder '{folder_name}' with ID: {folder_id}")
+        
+        # Upload ZIP file
+        zip_filename = os.path.basename(zip_path)
+        zip_file_id = upload_file_to_gdrive(service, zip_path, folder_id, zip_filename)
+        print(f"Uploaded ZIP file '{zip_filename}' with ID: {zip_file_id}")
+        
+        # Upload markdown file
+        markdown_filename = os.path.basename(markdown_path)
+        markdown_file_id = upload_file_to_gdrive(service, markdown_path, folder_id, markdown_filename)
+        print(f"Uploaded markdown file '{markdown_filename}' with ID: {markdown_file_id}")
+        
+        # Create direct access links for files
+        zip_link = f"https://drive.google.com/file/d/{zip_file_id}/view"
+        markdown_link = f"https://drive.google.com/file/d/{markdown_file_id}/view"
+        
+        # Print the two direct links
+        print(f"\n📁 Files uploaded successfully to folder: {folder_name}")
+        print(f"📄 Markdown file: {markdown_link}")
+        print(f"📦 ZIP file: {zip_link}")
+        
+        return {
+            "success": True,
+            "folder_id": folder_id,
+            "folder_name": folder_name,
+            "zip_file_id": zip_file_id,
+            "zip_link": zip_link,
+            "markdown_file_id": markdown_file_id,
+            "markdown_link": markdown_link
+        }
+        
+    except Exception as e:
+        return {
+            "success": False,
+            "error": str(e)
+        }
 
 if __name__ == '__main__':
     # Example Usage: python -m utils.gdrive_utils

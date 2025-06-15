@@ -4,21 +4,22 @@ import json
 import logging
 from flask import Flask, request, jsonify
 
-# Assuming utils are in the parent directory and PYTHONPATH is set appropriately or project is structured as a package
-# If running Flask dev server from project root, imports should work.
+# Enhanced imports with proper integrations
 from utils.common_utils import create_temp_run_dir, cleanup_temp_dir, CommonUtilsError
-from utils.gdrive_utils import initialize_gdrive_service, upload_file_to_gdrive, create_shareable_link, GDriveError
-from utils.notion_utils import create_tender_page, NotionAPIError # initialize_notion_client is called within these
+from utils.gdrive_utils import upload_tender_files, GDriveError
+from utils.notion_utils import create_tender_entry_from_analysis, NotionAPIError
 from config.app_config import get_company_config
 
-# Placeholder for analyze_zip, which will be in analyzers/__init__.py (workflow step 9)
-# This allows the Flask app to be developed somewhat independently.
+# Proper analyzer integration
 try:
     from analyzers import analyze_zip
-except ImportError:
+    logger = logging.getLogger(__name__)
+    logger.info("✅ EditalAnalyzer integration loaded successfully")
+except ImportError as e:
+    logger = logging.getLogger(__name__)
+    logger.error(f"❌ Failed to import analyzers module: {e}")
     def analyze_zip(zip_path: str, company_id: str | None = None) -> str:
-        logging.warning(f"analyze_zip function not found or 'analyzers' module missing. Using placeholder for {zip_path}.")
-        return f"Placeholder AI summary for {os.path.basename(zip_path)} (Company: {company_id}). Full analysis pending analyzer integration."
+        raise ImportError("analyzers module not properly configured. Please check analyzers/__init__.py")
 
 app = Flask(__name__)
 
@@ -83,7 +84,6 @@ def trigger_handler_webhook():
         return jsonify({"success": False, "error": f"Invalid JSON payload: {e}"}), 400
 
     temp_dir = None
-    gdrive_service = None
     results = {"success": True, "processed_tenders": [], "errors": []}
 
     try:
@@ -91,16 +91,6 @@ def trigger_handler_webhook():
         logger.info("Creating temporary run directory...")
         temp_dir = create_temp_run_dir(prefix=f"{company_id}_")
         logger.info(f"Temporary directory created: {temp_dir}")
-
-        # Initialize Google Drive Service (do this once)
-        try:
-            gdrive_service = initialize_gdrive_service()
-            logger.info("Google Drive service initialized.")
-        except (ValueError, GDriveError) as e:
-            logger.error(f"Failed to initialize Google Drive service: {e}", exc_info=True)
-            results["errors"].append(f"GDrive Service Init Error: {e}")
-            # Depending on requirements, you might choose to abort or continue without GDrive
-            # For now, we'll let it proceed and fail on upload if gdrive_service is None
 
         # 3. Subprocess.run(['python','-m','handlers', ...])
         handler_command = [
@@ -144,14 +134,12 @@ def trigger_handler_webhook():
                  results["errors"].append(handler_output.get('error_message'))
             # No new tenders to process, but not necessarily a fatal error for the webhook itself
 
-        # 5. For each tender invoke analyze_zip()
-        # 6. Upload ZIP to Drive (gdrive_utils) get link
-        # 7. Build Notion properties and create_tender_page()
+        # 5. Enhanced workflow: Analysis → Drive Upload → Notion Integration
         processed_tenders_info = []
         for tender in handler_output.get("new_tenders_processed", []):
             tender_id = tender.get("tender_id")
             tender_title = tender.get("title")
-            downloaded_zip_path = tender.get("downloaded_zip_path") # Should be absolute path or relative to temp_dir
+            downloaded_zip_path = tender.get("downloaded_zip_path")
             source_url = tender.get("source_url")
 
             if not all([tender_id, tender_title, downloaded_zip_path, source_url]):
@@ -170,83 +158,55 @@ def trigger_handler_webhook():
                 results["errors"].append(f"ZIP file missing for tender {tender_id}: {current_zip_path}")
                 continue
             
-            logger.info(f"Processing tender: {tender_id} - {tender_title}")
-            tender_data_for_notion = {
-                "tender_id": tender_id,
-                "title": tender_title,
-                "source_url": source_url,
-                "company_id": company_id,
-                "status": "Em Análise" # Initial status after processing
-            }
+            logger.info(f"🔄 Processing tender: {tender_id} - {tender_title}")
 
-            # Invoke analyze_zip()
             try:
-                logger.info(f"Analyzing ZIP for tender {tender_id}: {current_zip_path}")
-                # Pass company_id to analyze_zip if it can use it for context
-                ai_summary = analyze_zip(current_zip_path, company_id=company_id)
-                tender_data_for_notion["ai_summary"] = ai_summary
-                logger.info(f"AI Summary for {tender_id}: {ai_summary[:100]}...") # Log snippet
-            except Exception as e:
-                logger.error(f"Error analyzing ZIP for tender {tender_id}: {e}", exc_info=True)
-                results["errors"].append(f"Analysis Error ({tender_id}): {e}")
-                tender_data_for_notion["ai_summary"] = f"Error during AI analysis: {e}"
-            
-            # Upload ZIP to Drive and get link
-            gdrive_file_id = None
-            if gdrive_service:
-                try:
-                    logger.info(f"Uploading ZIP to Google Drive for tender {tender_id}...")
-                    # TODO: Need gdrive_folder_id, likely from config (Step 12)
-                    # For now, let's assume it's passed in request or hardcoded (bad)
-                    # We'll need to fetch this from app_config.py based on company_id (step 12)
-                    # target_gdrive_folder_id is now fetched from company_cfg earlier
-                    if not target_gdrive_folder_id:
-                         logger.warning(f"No gdrive_folder_id configured for company {company_id}, cannot upload {tender_id}")
-                         results["errors"].append(f"Missing GDrive folder ID in config for {company_id}, upload skipped for {tender_id}.")
-                    else:
-                        gdrive_file_name = f"{company_id}_{tender_id.replace('/', '-')}.zip"
-                        gdrive_file_id = upload_file_to_gdrive(gdrive_service, current_zip_path, target_gdrive_folder_id, file_name=gdrive_file_name)
-                        if gdrive_file_id:
-                            logger.info(f"ZIP uploaded to GDrive for tender {tender_id}. File ID: {gdrive_file_id}")
-                            shareable_link = create_shareable_link(gdrive_service, gdrive_file_id)
-                            if shareable_link:
-                                tender_data_for_notion["gdrive_link"] = shareable_link
-                                logger.info(f"GDrive shareable link for {tender_id}: {shareable_link}")
-                            else:
-                                results["errors"].append(f"Failed to create GDrive shareable link for {tender_id} (File ID: {gdrive_file_id})")
-                        else:
-                            results["errors"].append(f"Failed to upload ZIP to GDrive for tender {tender_id}")
-                except (GDriveError, FileNotFoundError) as e:
-                    logger.error(f"Error with GDrive for tender {tender_id}: {e}", exc_info=True)
-                    results["errors"].append(f"GDrive Error ({tender_id}): {e}")
-            else:
-                 logger.warning("GDrive service not available, skipping upload.")
-                 results["errors"].append(f"GDrive service not available, upload skipped for {tender_id}.")
+                # Step 1: AI Analysis with EditalAnalyzer
+                logger.info(f"📋 Analyzing ZIP for tender {tender_id}: {current_zip_path}")
+                markdown_path = analyze_zip(current_zip_path, company_id=company_id)
+                logger.info(f"✅ Analysis completed. Markdown: {markdown_path}")
 
-            # Build Notion properties and create_tender_page()
-            try:
-                logger.info(f"Creating Notion page for tender {tender_id} in DB {notion_database_id}...")
-                # Additional properties can be passed if needed
-                notion_page = create_tender_page(
-                    database_id=notion_database_id,
-                    tender_id=tender_data_for_notion["tender_id"],
-                    title=tender_data_for_notion["title"],
-                    source_url=tender_data_for_notion["source_url"],
-                    ai_summary=tender_data_for_notion.get("ai_summary"),
-                    status=tender_data_for_notion["status"],
-                    company_id=tender_data_for_notion["company_id"],
-                    gdrive_link=tender_data_for_notion.get("gdrive_link")
+                # Step 2: Google Drive Upload with enhanced utils
+                logger.info(f"📁 Uploading files to Google Drive for {tender_id}...")
+                upload_result = upload_tender_files(
+                    zip_path=current_zip_path,
+                    markdown_path=markdown_path,
+                    object_name=tender_title,
+                    process_number=tender_id,
+                    parent_folder_id=target_gdrive_folder_id
                 )
-                logger.info(f"Notion page created for {tender_id}. Page ID: {notion_page.get('id')}")
-                processed_tenders_info.append({
-                    "tender_id": tender_id,
-                    "notion_page_id": notion_page.get('id'),
-                    "notion_page_url": notion_page.get('url'),
-                    "gdrive_file_id": gdrive_file_id
-                })
-            except NotionAPIError as e:
-                logger.error(f"Error creating Notion page for tender {tender_id}: {e}", exc_info=True)
-                results["errors"].append(f"Notion Error ({tender_id}): {e}")
+                
+                zip_link = upload_result.get("zip_direct_link")
+                markdown_link = upload_result.get("markdown_direct_link")
+                logger.info(f"✅ Files uploaded successfully")
+
+                # Step 3: Notion Database Integration
+                logger.info(f"📊 Creating Notion database entry for {tender_id}...")
+                notion_result = create_tender_entry_from_analysis(
+                    markdown_path=markdown_path,
+                    zip_link=zip_link,
+                    markdown_link=markdown_link,
+                    source_url=source_url,
+                    company_id=company_id,
+                    tender_id=tender_id,
+                    database_id=notion_database_id
+                )
+                
+                if notion_result.get("success"):
+                    logger.info(f"✅ Notion entry created: {notion_result.get('page_url')}")
+                    processed_tenders_info.append({
+                        "tender_id": tender_id,
+                        "notion_page_id": notion_result.get("page_id"),
+                        "notion_page_url": notion_result.get("page_url"),
+                        "zip_link": zip_link,
+                        "markdown_link": markdown_link
+                    })
+                else:
+                    results["errors"].append(f"Notion integration failed for {tender_id}: {notion_result.get('error')}")
+
+            except Exception as e:
+                logger.error(f"❌ Error processing tender {tender_id}: {e}", exc_info=True)
+                results["errors"].append(f"Processing Error ({tender_id}): {e}")
         
         results["processed_tenders"] = processed_tenders_info
         if not results["errors"]:

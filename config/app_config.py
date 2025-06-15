@@ -1,48 +1,82 @@
-# Application Configuration
+# Application Configuration - Environment Variable Based
+# 
+# This module loads company-specific configurations from environment variables
+# instead of hardcoded dictionaries. All configurations are now managed via .env file.
 
-# COMPANY_CONFIG maps a company_id to its specific settings.
-# Each company's settings should be a dictionary including:
-#   - 'target_url': The base URL or specific endpoint the handler should target for this company.
-#                   (This might not be directly used by app/main.py but by the handler invoked via subprocess)
-#   - 'gdrive_folder_id': The Google Drive Folder ID where documents for this company should be stored.
-#   - 'notion_database_id': The Notion Database ID for this company's tenders (alternative to passing in request).
-#                           It's often better to have this configurable per company.
-#   - 'handler_keywords': Default keywords to pass to the handler for this company if not provided in the request.
-#   - Any other company-specific parameters.
+import os
+import logging
 
-COMPANY_CONFIG = {
-    "SANEPAR": {
-        "target_url": "https://licitacoes.sanepar.com.br/", 
-        "gdrive_folder_id": "15Lko7_q9d9G1m1NFsvzmR1FSKgj-b2tG",
-        "notion_database_id": "2110e84fecbd80c59835d0d6cc2e7b80",
-        "handler_keywords": ["edital", "licitacao"],
-    },
-    "EXAMPLE_COMPANY_1": {
-        "target_url": "https://www.example-company1.com/tenders",
-        "gdrive_folder_id": "your_gdrive_folder_id_for_example_company_1",
-        "notion_database_id": "your_notion_db_id_for_example_company_1", 
-        "handler_keywords": ["public bid", "licitação"],
-        "contact_email": "procurement@example-company1.com"
-    },
-    "EXAMPLE_COMPANY_2": {
-        "target_url": "https://bids.example-company2.org/current",
-        "gdrive_folder_id": "your_gdrive_folder_id_for_example_company_2",
-        "notion_database_id": "your_notion_db_id_for_example_company_2",
-        "handler_keywords": ["RFP", "RFQ"],
-        "requires_special_auth": False 
-    },
-    # Add more company configurations here as needed
-    # "SANEAGO": {
-    #     "target_url": "https://www.saneago.com.br/licitacoes/", 
-    #     "gdrive_folder_id": "your_saneago_gdrive_folder_id",
-    #     "notion_database_id": "your_saneago_notion_db_id",
-    #     "handler_keywords": ["edital", "contratação", "disputa"],
-    # },
-}
+logger = logging.getLogger(__name__)
+
+# Supported company IDs
+SUPPORTED_COMPANIES = ['COPASA', 'SANEPAR', 'SANEAGO', 'COMPESA', 'CAGECE', 'CESAN']
 
 def get_company_config(company_id: str) -> dict | None:
-    """Retrieves the configuration for a given company_id."""
-    return COMPANY_CONFIG.get(company_id)
+    """
+    Retrieves the configuration for a given company_id from environment variables.
+    
+    Args:
+        company_id: The company identifier (e.g., 'SANEPAR', 'COPASA')
+        
+    Returns:
+        Dictionary with company configuration or None if company not supported
+        
+    Raises:
+        ValueError: If required environment variables are missing
+    """
+    if company_id not in SUPPORTED_COMPANIES:
+        logger.warning(f"Unsupported company_id: {company_id}. Supported: {SUPPORTED_COMPANIES}")
+        return None
+    
+    # Load configuration from environment variables
+    config = {
+        "notion_database_id": os.getenv(f"{company_id}_NOTION_DB_ID"),
+        "gdrive_folder_id": os.getenv(f"{company_id}_GDRIVE_FOLDER_ID"),
+        "handler_keywords": ["edital", "licitacao"]  # Default keywords for all companies
+    }
+    
+    # Validate required fields
+    if not config["notion_database_id"]:
+        raise ValueError(f"Missing required environment variable: {company_id}_NOTION_DB_ID")
+    
+    if not config["gdrive_folder_id"]:
+        raise ValueError(f"Missing required environment variable: {company_id}_GDRIVE_FOLDER_ID")
+    
+    logger.info(f"Loaded configuration for {company_id}: DB={config['notion_database_id'][:8]}..., Folder={config['gdrive_folder_id'][:8]}...")
+    
+    return config
+
+def validate_all_company_configs() -> dict:
+    """
+    Validates configuration for all supported companies.
+    
+    Returns:
+        Dictionary with validation results for each company
+    """
+    results = {}
+    
+    for company_id in SUPPORTED_COMPANIES:
+        try:
+            config = get_company_config(company_id)
+            results[company_id] = {
+                "status": "success",
+                "config": config
+            }
+        except ValueError as e:
+            results[company_id] = {
+                "status": "error",
+                "error": str(e)
+            }
+        except Exception as e:
+            results[company_id] = {
+                "status": "error", 
+                "error": f"Unexpected error: {str(e)}"
+            }
+    
+    return results
+
+# Legacy support for existing code during transition
+COMPANY_CONFIG = {}  # Empty dict to maintain compatibility
 
 if __name__ == '__main__':
     print("--- Testing app_config.py ---")

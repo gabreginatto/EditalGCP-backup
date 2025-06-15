@@ -189,6 +189,40 @@ When creating new handlers, ensure:
 | SANEAGO | `dynamic_handler_SANEAGO.py` | ✅ Active | Multi-keyword search |
 | SANEPAR | `dynamic_handler_SANEPAR.py` | ✅ Active | ASP.NET form handling |
 
+## 🔄 Webhook-Driven Processing Workflow
+
+### **Complete End-to-End Automation**
+
+The system supports fully automated processing triggered by Notion database buttons:
+
+```
+Notion Button → Webhook → Handler → Analyzer → Google Drive → Notion Entry
+```
+
+#### **Workflow Steps:**
+1. **Webhook Trigger**: Press button in company-specific Notion database
+2. **Company Routing**: Automatic handler selection based on company_id
+3. **Document Scraping**: Download new processos using predefined keywords
+4. **AI Analysis**: Gemini 2.0 Flash analysis with financial/technical extraction
+5. **Cloud Storage**: Upload ZIP + Markdown to company-specific Google Drive folders
+6. **Database Integration**: Create Notion entries with AI summaries and direct links
+
+#### **Supported Companies with Webhook Integration:**
+- **COPASA**: `2100e84fecbd808099c2f982d33bafe5`
+- **SANEPAR**: `2110e84fecbd80c59835d0d6cc2e7b80` 
+- **SANEAGO**: `2130e84fecbd80a7b3ecdb3c9043ec72`
+- **COMPESA**: `2130e84fecbd808c9153d9068f86ea2f`
+- **CAGECE**: `2130e84fecbd80209864c0639772a99a`
+- **CESAN**: `2130e84fecbd80159b2bca5ed80d9074`
+
+#### **Performance Metrics:**
+- **Processing Time**: 2-5 minutes per processo
+- **Cost**: ~$0.029 per analysis (Gemini 2.0 Flash)
+- **Concurrent Support**: 3-5 simultaneous company triggers
+- **Organization**: Company-specific folders with date-based structure
+
+> 📋 **See WORKFLOW_DESIGN.md for complete technical implementation details**
+
 ## 🔧 Recent Improvements
 
 ### AI Document Analysis System (NEW)
@@ -199,6 +233,13 @@ When creating new handlers, ensure:
 - **🔄 Production Optimization**: Automatic cleanup of intermediate files (JSON, PDFs)
 - **📊 Structured Output**: Comprehensive markdown reports with financial and technical data
 - **💾 Cost Effective**: ~$0.029 per processo analysis with Gemini 2.0 Flash
+
+### Webhook-Driven Automation (NEW)
+- **🎯 One-Click Processing**: Notion button triggers complete workflow
+- **🏢 Company-Specific**: Separate databases and Google Drive folders per company
+- **🔄 Environment-Driven**: All configurations managed via .env variables
+- **📊 Complete Integration**: Handler → Analyzer → Drive → Notion in single flow
+- **🛡️ Secure**: Token-based authentication for webhook endpoints
 
 ### CAGECE Handler Optimization
 - **Calendar Speed**: Reduced from 60+ seconds to 1-2 seconds

@@ -5,12 +5,11 @@
 # This would be used by handlers/__main__.py
 COMPANY_HANDLER_MAP = {
     "CAGECE": "handlers.dynamic_handler_CAGECE",
-    "CESAN": "handlers.dynamic_handler_CESAN", # Assuming one Cesan handler is primary or __main__ picks
-    # "CESAN_OLD": "handlers.handler_cesan", # If you need to differentiate
+    "CESAN": "handlers.dynamic_handler_CESAN",
     "SANEAGO": "handlers.dynamic_handler_SANEAGO",
     "SANEPAR": "handlers.dynamic_handler_SANEPAR",
-    "COMPESA_ACOMP": "handlers.dynamic_handler_compesa_acompanhamento",
-    "COMPESA_AVISO": "handlers.dynamic_handler_compesa_aviso",
-    "COPASA": "handlers.dynamic_handler_copasa",
-    # Add other mappings as needed
+    "COMPESA": "handlers.dynamic_handler_COMPESA_acompanhamento",  # Default COMPESA handler
+    "COMPESA_ACOMP": "handlers.dynamic_handler_COMPESA_acompanhamento",
+    "COMPESA_AVISO": "handlers.dynamic_handler_COMPESA_aviso",
+    "COPASA": "handlers.dynamic_handler_COPASA",
 }

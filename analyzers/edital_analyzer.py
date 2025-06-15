@@ -726,11 +726,19 @@ class EditalAnalyzer:
                 if financial.get('budget_notes'):
                     md_content.append(f"- **Observações:** {financial['budget_notes']}")
             
-            # Financial requirements for participants
+            # Financial requirements for participants (with character limit to prioritize technical specs)
             if merged_data.get('financial_requirements'):
                 md_content.append("")
                 md_content.append("### 💼 **Requisitos Financeiros para Participação:**")
+                
+                # Limit financial requirements section to prevent overwhelming output
+                financial_text = ""
                 for req in merged_data['financial_requirements']:
+                    new_line = f"- {req}\n"
+                    if len(financial_text + new_line) > 1500:  # Limit to ~1500 characters
+                        md_content.append("- [Requisitos financeiros adicionais truncados para priorizar especificações técnicas]")
+                        break
+                    financial_text += new_line
                     md_content.append(f"- {req}")
             
             # If no financial info found

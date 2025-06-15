@@ -1,7 +1,10 @@
 import os
 import requests
 import json
+import re
 from datetime import datetime
+import vertexai
+from vertexai.generative_models import GenerativeModel
 
 NOTION_API_URL = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
@@ -122,10 +125,10 @@ def create_tender_page(
     url = f"{NOTION_API_URL}/pages"
 
     properties = {
-        "ID Licitação": {"title": [{"text": {"content": tender_id}}]}, 
+        "Name": {"title": [{"text": {"content": tender_id}}]}, 
         "Título (Objeto)": {"rich_text": [{"text": {"content": title}}]}, 
         "URL Fonte": {"url": source_url},
-        "Status": {"select": {"name": status}},
+        "Status": {"rich_text": [{"text": {"content": status}}]},
         "Data Descoberta": {"date": {"start": datetime.utcnow().isoformat()}},
     }
 
@@ -164,6 +167,255 @@ def create_tender_page(
     except json.JSONDecodeError as e:
         raise NotionAPIError(f"Failed to parse JSON response when creating Notion page for tender {tender_id}. Response text: {response.text}") from e
 
+def extract_markdown_data(markdown_path: str) -> dict:
+    """
+    Extract structured data from EditalAnalyzer markdown file.
+    
+    Args:
+        markdown_path: Path to the markdown analysis file
+        
+    Returns:
+        Dictionary with extracted data for Notion fields
+    """
+    try:
+        with open(markdown_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+        
+        data = {}
+        
+        # Extract basic information with multiple patterns
+        processo_match = re.search(r'\*\*Processo:\*\* (.+)', content) or re.search(r'processo de licitação (.+?) da', content, re.IGNORECASE)
+        if processo_match:
+            data['processo'] = processo_match.group(1).strip()
+        
+        # Smart city/municipality extraction (prioritize cities over states)
+        cidade_match = (re.search(r'\*\*Cidade:\*\* (.+)', content) or 
+                       re.search(r'## 1\. Cidade/Município\s*\*\s*(.+?)\s*\(', content, re.MULTILINE))
+        
+        if cidade_match and hasattr(cidade_match, 'group') and cidade_match.group(1):
+            municipio_text = cidade_match.group(1).strip()
+            
+            # Extract city from "City (STATE)" or "City - STATE" patterns
+            city_state_match = re.search(r'([A-Za-zÀ-ÿ\s]+?)(?:\s*[\(\-]\s*[A-Za-zÀ-ÿ]+|$)', municipio_text)
+            if city_state_match:
+                city = city_state_match.group(1).strip()
+                # Avoid common states as cities
+                brazilian_states = ['Paraná', 'São Paulo', 'Rio de Janeiro', 'Minas Gerais', 'Bahia', 'Goiás', 'Ceará', 'Pernambuco', 'Amazonas']
+                if city not in brazilian_states:
+                    data['municipio'] = city
+                else:
+                    # If only state found, try to find a city mentioned elsewhere
+                    city_patterns = [
+                        r'(?:sede|matriz|localizada?)\s+em\s+([A-Za-zÀ-ÿ\s]+)',
+                        r'([A-Za-zÀ-ÿ\s]+)\s*[-/]\s*[A-Z]{2}',  # City - ST pattern
+                        r'Município\s+de\s+([A-Za-zÀ-ÿ\s]+)'
+                    ]
+                    for pattern in city_patterns:
+                        city_search = re.search(pattern, content, re.IGNORECASE)
+                        if city_search:
+                            potential_city = city_search.group(1).strip()
+                            if potential_city not in brazilian_states:
+                                data['municipio'] = potential_city
+                                break
+                    else:
+                        data['municipio'] = municipio_text  # Fallback to original
+            else:
+                data['municipio'] = municipio_text
+        
+        # Try multiple patterns for object/title
+        objeto_match = (re.search(r'\*\*Objeto:\*\* (.+)', content) or
+                       re.search(r'## 3\. Objeto da Licitação\s*\*\s*(.+?)(?:\s*\(|$)', content, re.MULTILINE | re.DOTALL))
+        if objeto_match:
+            titulo = objeto_match.group(1).strip()
+            # Clean up the title
+            titulo = titulo.replace('*', '').replace('\n', ' ').strip()
+            if len(titulo) > 100:
+                titulo = titulo[:97] + "..."
+            data['titulo'] = titulo
+        
+        organizacao_match = re.search(r'\*\*Organização:\*\* (.+)', content)
+        if organizacao_match:
+            data['organizacao'] = organizacao_match.group(1).strip()
+        
+        # Extract financial information
+        valor_matches = re.findall(r'R\$\s*[\d.,]+', content)
+        if valor_matches:
+            data['valor_licitacao'] = valor_matches[0]
+        else:
+            data['valor_licitacao'] = "Valor não especificado"
+        
+        # Extract products for summary generation - get the most relevant sections
+        produtos_sections = []
+        
+        # Try to get object description first
+        object_section = re.search(r'## 3\. Objeto da Licitação(.*?)(?=##|$)', content, re.DOTALL)
+        if object_section:
+            produtos_sections.append(object_section.group(1).strip())
+        
+        # Then technical specifications
+        tech_section = re.search(r'## 4\. Especificações Técnicas(.*?)(?=##|$)', content, re.DOTALL)
+        if tech_section:
+            produtos_sections.append(tech_section.group(1).strip())
+        
+        # And lotes table
+        lotes_section = re.search(r'## 10\. Lotes e Itens(.*?)(?=##|$)', content, re.DOTALL)
+        if lotes_section:
+            produtos_sections.append(lotes_section.group(1).strip())
+        
+        # Combine all sections for better context
+        if produtos_sections:
+            data['produtos_content'] = '\n\n'.join(produtos_sections)
+        else:
+            # Fallback to any content that mentions products or specifications
+            fallback = re.search(r'(hidrômetro|produto|aquisição|especificação).*', content, re.IGNORECASE | re.DOTALL)
+            data['produtos_content'] = fallback.group(0)[:2000] if fallback else content[:1000]
+        
+        return data
+        
+    except Exception as e:
+        print(f"Error extracting markdown data: {e}")
+        return {}
+
+def generate_product_summary(produtos_content: str, project_id: str = "editalgcp") -> str:
+    """
+    Generate a concise 200-character product summary using Vertex AI.
+    
+    Args:
+        produtos_content: Content about products from markdown
+        project_id: Google Cloud project ID
+        
+    Returns:
+        Concise product summary (max 200 chars)
+    """
+    try:
+        # Initialize Vertex AI
+        vertexai.init(project=project_id, location="us-central1")
+        model = GenerativeModel("gemini-2.0-flash-001")
+        
+        prompt = f"""
+        Crie um resumo CONCISO (máximo 180 caracteres) focado nos PRODUTOS sendo adquiridos para uma licitação.
+        
+        FORMATO OBRIGATÓRIO:
+        "Licitação para [produto principal] - [quantidade total] unidades - [características técnicas principais]"
+        
+        EXEMPLOS:
+        - "Licitação para hidrômetros velocimétricos - 500 unidades - DN 25/40/50, transmissão magnética, R100"
+        - "Licitação para reagentes químicos - 1200 unidades - ácidos, sais e soluções para laboratório"
+        
+        EXTRAIR DO CONTEÚDO:
+        1. Produto principal (hidrômetro, reagente, equipamento, etc.)
+        2. Quantidade total de unidades 
+        3. Características técnicas mais importantes
+        
+        CONTEÚDO PARA ANALISAR:
+        {produtos_content[:3000]}
+        
+        IMPORTANTE: Retorne APENAS o resumo no formato especificado, sem explicações adicionais.
+        """
+        
+        response = model.generate_content(
+            prompt,
+            generation_config={
+                "max_output_tokens": 100,
+                "temperature": 0.1,
+            }
+        )
+        
+        if hasattr(response, 'text'):
+            summary = response.text.strip()
+            # Clean up any quotes or extra formatting
+            summary = summary.replace('"', '').replace("'", '').strip()
+            # Ensure it's under 200 characters
+            if len(summary) > 200:
+                summary = summary[:197] + "..."
+            return summary
+        else:
+            return "Resumo não disponível"
+            
+    except Exception as e:
+        print(f"Error generating product summary: {e}")
+        return "Erro ao gerar resumo"
+
+def create_tender_entry_from_analysis(
+    markdown_path: str,
+    zip_link: str,
+    markdown_link: str,
+    source_url: str,
+    company_id: str,
+    tender_id: str,
+    database_id: str = "2110e84fecbd80c59835d0d6cc2e7b80"
+) -> dict:
+    """
+    Create a complete Notion database entry from analysis results.
+    
+    Args:
+        markdown_path: Path to the markdown analysis file
+        zip_link: Direct link to ZIP file in Google Drive
+        markdown_link: Direct link to markdown file in Google Drive
+        source_url: Original tender source URL
+        company_id: Company identifier (e.g., 'SANEPAR')
+        tender_id: Tender identifier (e.g., '134625')
+        database_id: Notion database ID
+        
+    Returns:
+        Result dictionary with success status
+    """
+    try:
+        # Extract data from markdown
+        data = extract_markdown_data(markdown_path)
+        
+        # Generate AI summary
+        resumo_ai = generate_product_summary(data.get('produtos_content', ''))
+        
+        # Create unique name using process number format: COMPANY_ProcessNumber
+        processo_number = data.get('processo', f'Process-{tender_id}')
+        name = f"{company_id}_{processo_number}"
+        
+        # Prepare additional properties
+        additional_properties = {}
+        
+        if data.get('municipio'):
+            additional_properties["Município"] = {"rich_text": [{"text": {"content": data['municipio']}}]}
+        
+        if data.get('processo'):
+            additional_properties["Processo/Edital"] = {"rich_text": [{"text": {"content": data['processo']}}]}
+        
+        if data.get('valor_licitacao'):
+            additional_properties["Valor da Licitação"] = {"rich_text": [{"text": {"content": data['valor_licitacao']}}]}
+        
+        # Add analysis link
+        additional_properties["Link Análise"] = {"url": markdown_link}
+        
+        # Create the page
+        result = create_tender_page(
+            database_id=database_id,
+            tender_id=name,
+            title=data.get('titulo', 'Título não especificado'),
+            source_url=source_url,
+            ai_summary=resumo_ai,
+            status="Novo",
+            company_id=company_id,
+            gdrive_link=zip_link,
+            additional_properties=additional_properties
+        )
+        
+        print(f"✅ Notion entry created successfully!")
+        print(f"📝 Page ID: {result.get('id')}")
+        print(f"🔗 Page URL: {result.get('url')}")
+        
+        return {
+            "success": True,
+            "page_id": result.get('id'),
+            "page_url": result.get('url'),
+            "notion_name": name
+        }
+        
+    except Exception as e:
+        print(f"❌ Error creating Notion entry: {e}")
+        return {
+            "success": False,
+            "error": str(e)
+        }
 
 if __name__ == '__main__':
     # Example Usage: python -m utils.notion_utils

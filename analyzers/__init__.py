@@ -21,8 +21,8 @@ def analyze_zip(zip_path: str, company_id: Optional[str] = None) -> str:
     Synchronous wrapper for EditalAnalyzer to process procurement documents.
     
     This function automatically selects the appropriate analyzer based on ZIP file size:
-    - Files > 8MB use EditalAnalyzerBIG (specialized for large document collections)
-    - Files ≤ 8MB use standard EditalAnalyzer (proven for moderate-sized files)
+    - Files > 5MB use EditalAnalyzerBIG (specialized for large document collections)
+    - Files ≤ 5MB use standard EditalAnalyzer (proven for moderate-sized files)
     
     Args:
         zip_path: Path to ZIP file to analyze
@@ -37,7 +37,7 @@ def analyze_zip(zip_path: str, company_id: Optional[str] = None) -> str:
     try:
         # Check file size to determine which analyzer to use
         file_size_mb = os.path.getsize(zip_path) / (1024 * 1024)  # Convert to MB
-        use_big_analyzer = file_size_mb > 8.0
+        use_big_analyzer = file_size_mb > 5.0
         
         analyzer_type = "BIG" if use_big_analyzer else "Standard"
         logger.info(f"Starting analysis for ZIP file: {zip_path} (Company: {company_id})")

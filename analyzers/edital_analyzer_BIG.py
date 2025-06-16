@@ -81,7 +81,7 @@ class EditalAnalyzerBIG(EditalAnalyzer):
         logger.info(f"📦 Analyzing archive: {archive_path} ({size_mb:.1f} MB)")
         
         # Use gold mine strategy for large archives
-        if size_mb > 8.0:
+        if size_mb > 5.0:
             logger.info(f"🔍 Large archive detected ({size_mb:.1f} MB) - using gold mine strategy")
             return await self._analyze_large_archive_with_gold_mine(archive_path, extension)
         else:

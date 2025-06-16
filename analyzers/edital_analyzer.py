@@ -27,10 +27,9 @@ import re
 import time
 import json
 from dataclasses import dataclass, asdict
-from typing import Dict, List, Any, Optional, Union, Tuple
 
-# For document text extraction
 import pdfplumber
+
 try:
     import python_docx2txt
     HAS_DOCX = True
@@ -44,7 +43,6 @@ try:
 except ImportError:
     HAS_EXCEL = False
 
-# For Vertex AI and Gemini
 try:
     from google.cloud import aiplatform
     from vertexai.preview.generative_models import GenerativeModel, Part
@@ -53,21 +51,9 @@ except ImportError:
     HAS_VERTEX_AI = False
     logging.warning("Vertex AI libraries not installed. Analysis functionality will be limited.")
 
-# Configure logging
-log_dir = os.path.join("downloads", "logs")
-if not os.path.exists(log_dir) and os.path.exists("downloads"):
-    os.makedirs(log_dir, exist_ok=True)
-
-log_file = f"edital_analyzer_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-log_path = os.path.join(log_dir, log_file) if os.path.exists(log_dir) else log_file
-
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - [%(name)s] - %(message)s',
-    handlers=[
-        logging.FileHandler(log_path),
-        logging.StreamHandler()
-    ]
+    format='%(asctime)s - %(levelname)s - [%(name)s] - %(message)s'
 )
 logger = logging.getLogger("EditalAnalyzer")
 
@@ -149,34 +135,24 @@ class EditalAnalyzer:
         
         # Create output directory
         os.makedirs(output_dir, exist_ok=True)
-        logger.info(f"Output directory set to: {output_dir}")
     
     async def initialize(self) -> bool:
-        """
-        Initialize Vertex AI for analysis.
-        
-        Returns:
-            bool: True if initialization was successful, False otherwise
-        """
+        """Initialize Vertex AI for analysis."""
         if not HAS_VERTEX_AI:
             logger.error("Vertex AI libraries not installed. Cannot initialize.")
             return False
             
         if self.initialized:
-            logger.info("Vertex AI already initialized.")
             return True
             
         try:
             logger.info(f"Initializing Vertex AI with project: {self.project_id}, location: {self.location}")
             
-            # This needs to run in a thread to avoid blocking the event loop
             loop = asyncio.get_event_loop()
             await loop.run_in_executor(
                 None, 
                 lambda: aiplatform.init(project=self.project_id, location=self.location)
             )
-            
-            # Initialize the Gemini model
             self.model = await loop.run_in_executor(
                 None,
                 lambda: GenerativeModel(self.model_id)
@@ -1356,7 +1332,7 @@ class EditalAnalyzer:
                 return await self._analyze_budget_pdf_chunked(prompt, text)
             
             # Standard processing for other documents
-            max_chars = 1000000  # Gemini 2.5 Flash supports much larger inputs
+            max_chars = 1000000  # Gemini models support large inputs
             if len(text) > max_chars:
                 # For very large documents, take strategic sections
                 first_part = text[:300000]  # First 300k chars for header/edital info
@@ -1805,7 +1781,7 @@ class EditalAnalyzer:
         
         # Footer
         md_content.append("---")
-        md_content.append("*Relatório gerado automaticamente pelo EditalAnalyzer com Gemini 2.5 Flash*")
+        md_content.append(f"*Relatório gerado automaticamente pelo EditalAnalyzer com {self.model_id}*")
         
         return "\n".join(md_content)
     
@@ -1989,40 +1965,5 @@ async def analyze_zip(zip_path: str, company_id: str = None) -> str:
         return f"Error analyzing ZIP file: {str(e)}"
 
 
-async def test_analyzer():
-    """Simple test function for the EditalAnalyzer"""
-    from dotenv import load_dotenv
-    load_dotenv()
-    
-    project_id = os.getenv("GOOGLE_CLOUD_PROJECT_ID")
-    if not project_id:
-        print("Error: GOOGLE_CLOUD_PROJECT_ID not set in environment")
-        return
-    
-    pdf_path = input("Enter path to a PDF file or archive to test: ")
-    if not os.path.exists(pdf_path):
-        print(f"Error: File not found: {pdf_path}")
-        return
-    
-    analyzer = EditalAnalyzer(project_id)
-    await analyzer.initialize()
-    
-    result = await analyzer.analyze_file(pdf_path)
-    
-    print("\nAnalysis Result:")
-    print(f"Success: {result['success']}")
-    
-    if result['success']:
-        if 'consolidated' in result and result['consolidated']:
-            print(f"Consolidated analysis of {result['successful_analyses']} files saved to: {result['consolidated_file']}")
-        elif 'analysis_file' in result:
-            print(f"Analysis saved to: {result['analysis_file']}")
-        else:
-            print(f"Analyzed {result.get('successful_analyses', 0)} files in archive")
-    else:
-        print(f"Error: {result.get('error', 'Unknown error')}")
-
-
-if __name__ == "__main__":
-    import asyncio
-    asyncio.run(test_analyzer())
+# Export the main class
+__all__ = ['EditalAnalyzer']

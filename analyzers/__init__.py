@@ -10,8 +10,9 @@ import asyncio
 import logging
 from typing import Optional
 
-# Import the main analyzer
+# Import both analyzers
 from .edital_analyzer import EditalAnalyzer
+from .edital_analyzer_BIG import EditalAnalyzer as EditalAnalyzerBIG
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +20,9 @@ def analyze_zip(zip_path: str, company_id: Optional[str] = None) -> str:
     """
     Synchronous wrapper for EditalAnalyzer to process procurement documents.
     
-    This function provides a synchronous interface to the async EditalAnalyzer,
-    making it compatible with Flask webhook endpoints.
+    This function automatically selects the appropriate analyzer based on ZIP file size:
+    - Files > 8MB use EditalAnalyzerBIG (specialized for large document collections)
+    - Files ≤ 8MB use standard EditalAnalyzer (proven for moderate-sized files)
     
     Args:
         zip_path: Path to ZIP file to analyze
@@ -33,7 +35,13 @@ def analyze_zip(zip_path: str, company_id: Optional[str] = None) -> str:
         Exception: If analysis fails or required environment variables are missing
     """
     try:
+        # Check file size to determine which analyzer to use
+        file_size_mb = os.path.getsize(zip_path) / (1024 * 1024)  # Convert to MB
+        use_big_analyzer = file_size_mb > 8.0
+        
+        analyzer_type = "BIG" if use_big_analyzer else "Standard"
         logger.info(f"Starting analysis for ZIP file: {zip_path} (Company: {company_id})")
+        logger.info(f"File size: {file_size_mb:.2f} MB - Using {analyzer_type} analyzer")
         
         # Load configuration from environment variables
         project_id = os.getenv("GOOGLE_CLOUD_PROJECT_ID", "editalgcp")
@@ -48,8 +56,8 @@ def analyze_zip(zip_path: str, company_id: Optional[str] = None) -> str:
         if vertex_key_path and not os.path.exists(vertex_key_path):
             logger.warning(f"VERTEX_AI_KEY_PATH points to non-existent file: {vertex_key_path}")
         
-        # Run async analysis in sync context
-        result = asyncio.run(_run_analysis(zip_path, project_id, location, model_id, company_id))
+        # Run async analysis in sync context with appropriate analyzer
+        result = asyncio.run(_run_analysis(zip_path, project_id, location, model_id, company_id, use_big_analyzer))
         
         logger.info(f"Analysis completed successfully. Markdown file: {result}")
         return result
@@ -58,9 +66,9 @@ def analyze_zip(zip_path: str, company_id: Optional[str] = None) -> str:
         logger.error(f"Error analyzing ZIP file {zip_path}: {e}", exc_info=True)
         raise Exception(f"Analysis failed for {zip_path}: {str(e)}") from e
 
-async def _run_analysis(zip_path: str, project_id: str, location: str, model_id: str, company_id: Optional[str]) -> str:
+async def _run_analysis(zip_path: str, project_id: str, location: str, model_id: str, company_id: Optional[str], use_big_analyzer: bool = False) -> str:
     """
-    Internal async function to run the EditalAnalyzer.
+    Internal async function to run the appropriate EditalAnalyzer.
     
     Args:
         zip_path: Path to ZIP file
@@ -68,16 +76,24 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
         location: Vertex AI location
         model_id: Model identifier
         company_id: Company identifier for context
+        use_big_analyzer: Whether to use the BIG analyzer for large files
         
     Returns:
         Path to generated markdown file
     """
-    # Initialize analyzer
-    analyzer = EditalAnalyzer(
-        project_id=project_id,
-        location=location,
-        model_id=model_id
-    )
+    # Initialize the appropriate analyzer based on file size
+    if use_big_analyzer:
+        analyzer = EditalAnalyzerBIG(
+            project_id=project_id,
+            location=location,
+            model_id=model_id
+        )
+    else:
+        analyzer = EditalAnalyzer(
+            project_id=project_id,
+            location=location,
+            model_id=model_id
+        )
     
     # Initialize the analyzer (sets up Vertex AI client)
     await analyzer.initialize()

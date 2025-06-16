@@ -306,9 +306,9 @@ def extract_data_with_ai(markdown_content: str, project_id: str = "editalgcp") -
 
         INSTRUÇÕES ESPECÍFICAS:
         1. TÍTULO: Extraia o objeto principal da licitação de forma clara e concisa
-        2. MUNICÍPIO: Priorize a cidade onde o projeto será executado (não o estado)
+        2. MUNICÍPIO: Procure por cidade/município no documento. Evite estados e foque em nomes de cidades brasileiras. Se encontrar informações sobre endereços, extraia apenas o nome da cidade.
         3. RESUMO_AI: Foque no produto/serviço sendo adquirido com especificações técnicas importantes
-        4. PROCESSO: Identifique o número do processo de licitação
+        4. PROCESSO: Identifique APENAS números de processo (ex: PE 142/2024, 2025/12345). IGNORE termos como "CONSOLIDATED_BUDGET", "GENERAL", etc.
         5. VALOR: Procure por valores em R$ no documento
 
         DOCUMENTO PARA ANALISAR:
@@ -491,18 +491,44 @@ def create_tender_entry_from_analysis(
         
         print(f"🤖 AI extracted data: {ai_data}")
         
+        # Enhanced fallback logic for processo number and name creation
+        processo_number = ai_data.get('processo')
+        
+        # Validate that processo contains at least one digit, if not use fallback
+        import re
+        if not processo_number or processo_number in ['', 'Processo não especificado'] or not re.search(r'\d', processo_number):
+            if company_id == 'CAGECE':
+                # For CAGECE, format as 2025/XXXXX based on tender_id
+                if len(tender_id) == 5:  # e.g., "00668" -> "2025/00668"
+                    processo_number = f"2025/{tender_id}"
+                else:
+                    processo_number = tender_id
+            elif company_id == 'COPASA':
+                # For COPASA, tender_id is already in correct format (e.g., "0520253054")
+                processo_number = tender_id
+            elif company_id == 'SANEPAR':
+                # For SANEPAR, format as PE-XXXX/25 based on tender_id
+                processo_number = f"PE-{tender_id}/25"
+            elif company_id == 'CESAN':
+                # For CESAN, tender_id is already formatted (e.g., "PREGÃO ELETRÔNICO PEL 142/2024")
+                processo_number = tender_id
+            else:
+                # Default fallback for other companies
+                processo_number = tender_id
+            
+            print(f"🔧 Using fallback processo: {processo_number} (from tender_id: {tender_id})")
+        
         # Create unique name using process number format: COMPANY_ProcessNumber
-        processo_number = ai_data.get('processo', f'Process-{tender_id}')
         name = f"{company_id}_{processo_number}"
         
-        # Prepare additional properties
+        # Prepare additional properties with enhanced fallback
         additional_properties = {}
         
         if ai_data.get('municipio'):
             additional_properties["Município"] = {"rich_text": [{"text": {"content": ai_data['municipio']}}]}
         
-        if ai_data.get('processo'):
-            additional_properties["Processo/Edital"] = {"rich_text": [{"text": {"content": ai_data['processo']}}]}
+        # Always add processo information (either from AI or fallback)
+        additional_properties["Processo/Edital"] = {"rich_text": [{"text": {"content": processo_number}}]}
         
         if ai_data.get('valor_licitacao'):
             additional_properties["Valor da Licitação"] = {"rich_text": [{"text": {"content": ai_data['valor_licitacao']}}]}

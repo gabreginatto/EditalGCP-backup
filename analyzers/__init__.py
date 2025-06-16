@@ -12,7 +12,7 @@ from typing import Optional
 
 # Import both analyzers
 from .edital_analyzer import EditalAnalyzer
-from .edital_analyzer_BIG import EditalAnalyzer as EditalAnalyzerBIG
+from .edital_analyzer_BIG import EditalAnalyzerBIG
 
 logger = logging.getLogger(__name__)
 

@@ -12,8 +12,8 @@ from dotenv import load_dotenv
 # Load environment variables
 load_dotenv()
 
-def test_sanepar_webhook():
-    """Test the complete SANEPAR webhook workflow"""
+def test_saneago_webhook():
+    """Test the complete SANEAGO webhook workflow"""
     
     # Configuration
     BASE_URL = "http://localhost:8080"
@@ -24,10 +24,10 @@ def test_sanepar_webhook():
         print("❌ FLASK_APP_SECURITY_TOKEN not found in environment")
         return False
     
-    # Test payload for SANEPAR with motobomba keyword
+    # Test payload for SANEAGO with reagentes keyword
     payload = {
-        "company_id": "SANEPAR",
-        "keywords": ["motobomba"]
+        "company_id": "SANEAGO",
+        "keywords": ["reagentes"]
     }
     
     headers = {
@@ -35,7 +35,7 @@ def test_sanepar_webhook():
         "X-Auth-Token": AUTH_TOKEN
     }
     
-    print("🚀 Testing SANEPAR webhook workflow...")
+    print("🚀 Testing SANEAGO webhook workflow with enhanced processo fallback...")
     print(f"📡 URL: {WEBHOOK_URL}")
     print(f"🔑 Auth Token: {AUTH_TOKEN}")
     print(f"📋 Payload: {json.dumps(payload, indent=2)}")
@@ -82,5 +82,5 @@ def test_sanepar_webhook():
         return False
 
 if __name__ == "__main__":
-    success = test_sanepar_webhook()
+    success = test_saneago_webhook()
     sys.exit(0 if success else 1)

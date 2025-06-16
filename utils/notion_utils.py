@@ -512,6 +512,9 @@ def create_tender_entry_from_analysis(
             elif company_id == 'CESAN':
                 # For CESAN, tender_id is already formatted (e.g., "PREGÃO ELETRÔNICO PEL 142/2024")
                 processo_number = tender_id
+            elif company_id == 'SANEAGO':
+                # For SANEAGO, format as LS-XXXX/YYYY based on tender_id (e.g., "17170/2022" -> "LS-17170/2022")
+                processo_number = f"LS-{tender_id}"
             else:
                 # Default fallback for other companies
                 processo_number = tender_id

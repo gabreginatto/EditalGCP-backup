@@ -150,7 +150,7 @@ def create_shareable_link(service, file_id: str, role: str = 'reader', type: str
 
 def upload_tender_files(zip_path: str, markdown_path: str, object_name: str, process_number: str, 
                        parent_folder_id: str = "15Lko7_q9d9G1m1NFsvzmR1FSKgj-b2tG",
-                       key_path: str = "/Users/gabrielreginatto/Downloads/editalgcp-0ccee53152a1.json") -> dict:
+                       key_path: str = None) -> dict:
     """
     Uploads ZIP and markdown files for a tender to Google Drive, creating a subfolder.
 
@@ -174,6 +174,12 @@ def upload_tender_files(zip_path: str, markdown_path: str, object_name: str, pro
         raise FileNotFoundError(f"ZIP file not found: {zip_path}")
     if not os.path.exists(markdown_path):
         raise FileNotFoundError(f"Markdown file not found: {markdown_path}")
+    
+    # Use environment variable for key path if not provided
+    if key_path is None:
+        key_path = os.getenv("GDRIVE_SA_KEY_PATH")
+        if not key_path:
+            raise ValueError("key_path not provided and GDRIVE_SA_KEY_PATH environment variable not set")
     
     try:
         # Initialize Google Drive service

@@ -276,6 +276,127 @@ def extract_markdown_data(markdown_path: str) -> dict:
         print(f"Error extracting markdown data: {e}")
         return {}
 
+def extract_data_with_ai(markdown_content: str, project_id: str = "editalgcp") -> dict:
+    """
+    Use AI to extract structured data from markdown content including título, município, and generate ResumoAI.
+    
+    Args:
+        markdown_content: Full markdown content from EditalAnalyzer
+        project_id: Google Cloud project ID
+        
+    Returns:
+        Dictionary with extracted data: título, município, resumo_ai, processo, valor_licitacao
+    """
+    try:
+        # Initialize Vertex AI
+        vertexai.init(project=project_id, location="us-central1")
+        model = GenerativeModel("gemini-2.0-flash-001")
+        
+        prompt = f"""
+        Analise este documento de licitação e extraia as seguintes informações em formato JSON:
+
+        FORMATO DE RESPOSTA (JSON):
+        {{
+            "titulo": "objeto principal da licitação (máximo 100 caracteres)",
+            "municipio": "cidade onde será executado o projeto",
+            "resumo_ai": "resumo detalhado focado no produto/serviço (máximo 300 caracteres)",
+            "processo": "número do processo (ex: PE 1345/25)",
+            "valor_licitacao": "valor em R$ se encontrado"
+        }}
+
+        INSTRUÇÕES ESPECÍFICAS:
+        1. TÍTULO: Extraia o objeto principal da licitação de forma clara e concisa
+        2. MUNICÍPIO: Priorize a cidade onde o projeto será executado (não o estado)
+        3. RESUMO_AI: Foque no produto/serviço sendo adquirido com especificações técnicas importantes
+        4. PROCESSO: Identifique o número do processo de licitação
+        5. VALOR: Procure por valores em R$ no documento
+
+        DOCUMENTO PARA ANALISAR:
+        {markdown_content[:4000]}
+
+        IMPORTANTE: Responda APENAS com o JSON válido, sem explicações adicionais.
+        """
+        
+        response = model.generate_content(
+            prompt,
+            generation_config={
+                "max_output_tokens": 300,
+                "temperature": 0.1,
+            }
+        )
+        
+        if hasattr(response, 'text'):
+            import json
+            try:
+                # Clean up the response and parse JSON
+                json_text = response.text.strip()
+                if json_text.startswith('```json'):
+                    json_text = json_text.replace('```json', '').replace('```', '').strip()
+                
+                extracted_data = json.loads(json_text)
+                
+                # Validate and clean the extracted data
+                result = {
+                    'titulo': extracted_data.get('titulo', 'Título não especificado')[:100],
+                    'municipio': extracted_data.get('municipio', ''),
+                    'resumo_ai': extracted_data.get('resumo_ai', 'Resumo não disponível')[:300],
+                    'processo': extracted_data.get('processo', ''),
+                    'valor_licitacao': extracted_data.get('valor_licitacao', 'Valor não especificado')
+                }
+                
+                return result
+                
+            except json.JSONDecodeError as e:
+                print(f"Error parsing AI response as JSON: {e}")
+                print(f"AI Response: {response.text}")
+                return generate_fallback_data(markdown_content)
+        else:
+            return generate_fallback_data(markdown_content)
+            
+    except Exception as e:
+        print(f"Error in AI extraction: {e}")
+        return generate_fallback_data(markdown_content)
+
+def generate_fallback_data(markdown_content: str) -> dict:
+    """Fallback extraction using regex patterns."""
+    data = {}
+    
+    # Try to extract título from object section
+    objeto_match = re.search(r'## Objeto da Licitação\s*\*\s*(.+?)(?:\s*\(|$)', markdown_content, re.MULTILINE | re.DOTALL)
+    if objeto_match:
+        titulo = objeto_match.group(1).strip().replace('*', '').replace('\n', ' ')
+        data['titulo'] = titulo[:100] if len(titulo) > 100 else titulo
+    else:
+        data['titulo'] = 'Título não especificado'
+    
+    # Try to extract município
+    cidade_match = re.search(r'## Cidade/Município.*?Priorização:\*\*\s*(.+?),', markdown_content, re.DOTALL)
+    if not cidade_match:
+        cidade_match = re.search(r'\*\s*(.+?)\s*\(.*Anexo', markdown_content)
+    if cidade_match:
+        data['municipio'] = cidade_match.group(1).strip()
+    else:
+        data['municipio'] = ''
+    
+    # Try to extract processo
+    processo_match = re.search(r'(PE\s*\d+/\d+)', markdown_content, re.IGNORECASE)
+    if processo_match:
+        data['processo'] = processo_match.group(1)
+    else:
+        data['processo'] = ''
+    
+    # Try to extract value
+    valor_match = re.search(r'R\$\s*[\d.,]+', markdown_content)
+    if valor_match:
+        data['valor_licitacao'] = valor_match.group(0)
+    else:
+        data['valor_licitacao'] = 'Valor não especificado'
+    
+    # Generate simple summary
+    data['resumo_ai'] = f"Licitação para {data['titulo'][:50]}..." if data['titulo'] != 'Título não especificado' else 'Resumo não disponível'
+    
+    return data
+
 def generate_product_summary(produtos_content: str, project_id: str = "editalgcp") -> str:
     """
     Generate a concise 200-character product summary using Vertex AI.
@@ -361,27 +482,30 @@ def create_tender_entry_from_analysis(
         Result dictionary with success status
     """
     try:
-        # Extract data from markdown
-        data = extract_markdown_data(markdown_path)
+        # Read the full markdown content
+        with open(markdown_path, 'r', encoding='utf-8') as f:
+            markdown_content = f.read()
         
-        # Generate AI summary
-        resumo_ai = generate_product_summary(data.get('produtos_content', ''))
+        # Use AI to extract all data including título, município, and ResumoAI
+        ai_data = extract_data_with_ai(markdown_content)
+        
+        print(f"🤖 AI extracted data: {ai_data}")
         
         # Create unique name using process number format: COMPANY_ProcessNumber
-        processo_number = data.get('processo', f'Process-{tender_id}')
+        processo_number = ai_data.get('processo', f'Process-{tender_id}')
         name = f"{company_id}_{processo_number}"
         
         # Prepare additional properties
         additional_properties = {}
         
-        if data.get('municipio'):
-            additional_properties["Município"] = {"rich_text": [{"text": {"content": data['municipio']}}]}
+        if ai_data.get('municipio'):
+            additional_properties["Município"] = {"rich_text": [{"text": {"content": ai_data['municipio']}}]}
         
-        if data.get('processo'):
-            additional_properties["Processo/Edital"] = {"rich_text": [{"text": {"content": data['processo']}}]}
+        if ai_data.get('processo'):
+            additional_properties["Processo/Edital"] = {"rich_text": [{"text": {"content": ai_data['processo']}}]}
         
-        if data.get('valor_licitacao'):
-            additional_properties["Valor da Licitação"] = {"rich_text": [{"text": {"content": data['valor_licitacao']}}]}
+        if ai_data.get('valor_licitacao'):
+            additional_properties["Valor da Licitação"] = {"rich_text": [{"text": {"content": ai_data['valor_licitacao']}}]}
         
         # Add analysis link
         additional_properties["Link Análise"] = {"url": markdown_link}
@@ -390,9 +514,9 @@ def create_tender_entry_from_analysis(
         result = create_tender_page(
             database_id=database_id,
             tender_id=name,
-            title=data.get('titulo', 'Título não especificado'),
+            title=ai_data.get('titulo', 'Título não especificado'),
             source_url=source_url,
-            ai_summary=resumo_ai,
+            ai_summary=ai_data.get('resumo_ai', 'Resumo não disponível'),
             status="Novo",
             company_id=company_id,
             gdrive_link=zip_link,

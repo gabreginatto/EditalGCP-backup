@@ -86,30 +86,72 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
     result = await analyzer.analyze_file(zip_path)
     
     # Extract markdown path from result
-    if isinstance(result, dict) and "markdown_path" in result:
-        return result["markdown_path"]
+    if isinstance(result, dict):
+        # Check for different possible keys
+        if "markdown_path" in result:
+            return result["markdown_path"]
+        elif "consolidated_file" in result:
+            # Handle the case where EditalAnalyzer returns consolidated_file
+            consolidated_path = result["consolidated_file"]
+            if os.path.exists(consolidated_path):
+                logger.info(f"Found consolidated markdown file at: {consolidated_path}")
+                return consolidated_path
+            else:
+                # Try to find it relative to current directory
+                if os.path.exists(os.path.join(os.getcwd(), consolidated_path)):
+                    full_path = os.path.join(os.getcwd(), consolidated_path)
+                    logger.info(f"Found consolidated markdown file at: {full_path}")
+                    return full_path
+        
+        # If result contains file info, try to construct path
+        if result.get("success") and result.get("consolidated"):
+            # Look for markdown files in analysis_results directory
+            analysis_dir = "analysis_results"
+            if os.path.exists(analysis_dir):
+                import glob
+                md_files = glob.glob(os.path.join(analysis_dir, "*.md"))
+                if md_files:
+                    # Return the most recent one
+                    latest_file = max(md_files, key=os.path.getmtime)
+                    logger.info(f"Found latest markdown file: {latest_file}")
+                    return latest_file
     elif isinstance(result, str):
         # If result is directly the markdown path
         return result
-    else:
-        # Fallback: look for markdown files in the same directory as ZIP
-        zip_dir = os.path.dirname(zip_path)
-        zip_name = os.path.splitext(os.path.basename(zip_path))[0]
-        
+    
+    # Fallback: look for markdown files in common locations
+    search_locations = [
+        os.path.dirname(zip_path),  # Same directory as ZIP
+        "analysis_results",         # Default EditalAnalyzer output directory
+        os.getcwd()                # Current working directory
+    ]
+    
+    zip_name = os.path.splitext(os.path.basename(zip_path))[0]
+    
+    for search_dir in search_locations:
+        if not os.path.exists(search_dir):
+            continue
+            
         # Try common markdown file patterns
-        possible_paths = [
-            os.path.join(zip_dir, f"{zip_name}_analysis.md"),
-            os.path.join(zip_dir, f"{zip_name}.md"),
-            os.path.join(zip_dir, "analysis.md")
+        possible_patterns = [
+            f"{zip_name}_analysis.md",
+            f"{zip_name}.md",
+            "analysis.md",
+            "*licitação*.md",  # Common pattern for EditalAnalyzer
+            "*.md"            # Any markdown file (as last resort)
         ]
         
-        for path in possible_paths:
-            if os.path.exists(path):
-                logger.info(f"Found markdown file at: {path}")
-                return path
-        
-        # If no markdown file found, raise error
-        raise Exception(f"No markdown analysis file found for {zip_path}. Analysis result: {result}")
+        for pattern in possible_patterns:
+            import glob
+            matches = glob.glob(os.path.join(search_dir, pattern))
+            if matches:
+                # Return the most recent match
+                latest_file = max(matches, key=os.path.getmtime)
+                logger.info(f"Found markdown file at: {latest_file}")
+                return latest_file
+    
+    # If no markdown file found, raise error
+    raise Exception(f"No markdown analysis file found for {zip_path}. Analysis result: {result}")
 
 # Export the main function for import
 __all__ = ["analyze_zip"]

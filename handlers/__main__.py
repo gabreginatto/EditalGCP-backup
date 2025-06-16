@@ -58,19 +58,24 @@ def main():
         sys.exit(1)
 
     try:
-        # The 'run_handler' function is expected to take output_dir, keywords, and potentially other args.
-        # It should return a list of dictionaries, each representing a processed tender.
+        # The 'run_handler' function returns a standardized result dictionary
         logging.info(f"Executing run_handler for {args.company_id} with output_dir: {args.output_dir}, keywords: {args.keywords}")
         
-        # We will need to inspect individual handlers to see what arguments they expect.
-        # For now, let's assume a common interface.
-        # Pass company_id and notion_db_id as well, as they might be useful for the handler context.
-        processed_tenders = handler_module.run_handler(
+        handler_result = handler_module.run_handler(
             company_id=args.company_id,
             output_dir=args.output_dir, 
             keywords=args.keywords,
             notion_database_id=args.notion_db_id
         )
+        
+        # Extract the list of processed tenders from the standardized result
+        if isinstance(handler_result, dict):
+            processed_tenders = handler_result.get("new_tenders_processed", [])
+            if not handler_result.get("success", False):
+                logging.error(f"Handler for {args.company_id} reported failure: {handler_result.get('error_message', 'Unknown error')}")
+        else:
+            # Fallback for handlers that return list directly (legacy behavior)
+            processed_tenders = handler_result if isinstance(handler_result, list) else []
         
         # Ensure downloaded_zip_path is relative to output_dir if it's not already
         # and that all required fields are present.

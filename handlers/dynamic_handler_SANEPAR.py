@@ -741,7 +741,15 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
         )
         
         # Convert the detailed tender data to the format expected by the framework
-        for tender in detailed_tenders:
+        logger.info(f"Processing {len(detailed_tenders)} detailed tenders for framework output")
+        for i, tender in enumerate(detailed_tenders):
+            logger.info(f"Tender {i}: type={type(tender)}, value={tender}")
+            
+            # Skip non-dictionary items (defensive programming)
+            if not isinstance(tender, dict):
+                logger.warning(f"Skipping non-dictionary tender item {i}: {type(tender)} - {tender}")
+                continue
+                
             if tender.get('status') == "Processed" and tender.get('zip_archive_path'):
                 # Map our internal structure to the framework's expected format
                 zip_path = tender.get('zip_archive_path', '')

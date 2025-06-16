@@ -104,7 +104,9 @@ def trigger_handler_webhook():
             handler_command.extend(['--keywords'] + keywords)
         
         logger.info(f"Running handler subprocess: {' '.join(handler_command)}")
-        process = subprocess.run(handler_command, capture_output=True, text=True, check=False)
+        # Redirect stderr to prevent log output from mixing with JSON stdout
+        process = subprocess.run(handler_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, 
+                               text=True, check=False)
 
         if process.returncode != 0:
             error_msg = f"Handler subprocess for {company_id} failed. Return code: {process.returncode}. Stderr: {process.stderr.strip()}"
@@ -116,12 +118,29 @@ def trigger_handler_webhook():
         logger.info(f"Handler subprocess stdout for {company_id}: {process.stdout.strip()}")
         logger.info(f"Handler subprocess stderr for {company_id}: {process.stderr.strip()}")
 
-        # 4. Parse JSON from handler output
+        # 4. Parse JSON from handler output (extract only the JSON part)
         try:
-            handler_output = json.loads(process.stdout)
+            # The handler may output logs to stdout before the JSON, find the JSON part
+            stdout_lines = process.stdout.strip().split('\n')
+            json_line = None
+            
+            # Look for the JSON output (should start with { and end with })
+            for line in reversed(stdout_lines):  # Check from the end
+                line = line.strip()
+                if line.startswith('{') and line.endswith('}'):
+                    json_line = line
+                    break
+            
+            if not json_line:
+                error_msg = f"No valid JSON found in handler output for {company_id}. Raw output: {process.stdout.strip()}"
+                logger.error(error_msg)
+                results["errors"].append(error_msg)
+                raise CommonUtilsError(error_msg)
+            
+            handler_output = json.loads(json_line)
             logger.info(f"Parsed handler output for {company_id}: {handler_output}")
         except json.JSONDecodeError as e:
-            error_msg = f"Failed to parse JSON output from handler for {company_id}: {e}. Raw output: {process.stdout.strip()}"
+            error_msg = f"Failed to parse JSON output from handler for {company_id}: {e}. JSON line: {json_line if 'json_line' in locals() else 'Not found'}"
             logger.error(error_msg)
             results["errors"].append(error_msg)
             # If JSON parsing fails, we cannot proceed with tender processing
@@ -176,8 +195,8 @@ def trigger_handler_webhook():
                     parent_folder_id=target_gdrive_folder_id
                 )
                 
-                zip_link = upload_result.get("zip_direct_link")
-                markdown_link = upload_result.get("markdown_direct_link")
+                zip_link = upload_result.get("zip_link")
+                markdown_link = upload_result.get("markdown_link")
                 logger.info(f"✅ Files uploaded successfully")
 
                 # Step 3: Notion Database Integration

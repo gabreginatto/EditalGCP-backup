@@ -8,7 +8,7 @@ COMPANY_HANDLER_MAP = {
     "CESAN": "handlers.dynamic_handler_CESAN",
     "SANEAGO": "handlers.dynamic_handler_SANEAGO",
     "SANEPAR": "handlers.dynamic_handler_SANEPAR",
-    "COMPESA": "handlers.dynamic_handler_COMPESA_acompanhamento",  # Default COMPESA handler
+    "COMPESA": "handlers.dynamic_handler_COMPESA",  # Combined COMPESA handler
     "COMPESA_ACOMP": "handlers.dynamic_handler_COMPESA_acompanhamento",
     "COMPESA_AVISO": "handlers.dynamic_handler_COMPESA_aviso",
     "COPASA": "handlers.dynamic_handler_COPASA",

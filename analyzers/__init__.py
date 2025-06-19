@@ -12,7 +12,7 @@ from typing import Optional
 
 # Import both analyzers
 from .edital_analyzer_refactored import EditalAnalyzer
-from .edital_analyzer_BIG import EditalAnalyzerBIG
+# from .edital_analyzer_BIG import EditalAnalyzerBIG  # Temporarily commented out for testing
 
 logger = logging.getLogger(__name__)
 
@@ -82,18 +82,12 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
         Path to generated markdown file
     """
     # Initialize the appropriate analyzer based on file size
-    if use_big_analyzer:
-        analyzer = EditalAnalyzerBIG(
-            project_id=project_id,
-            location=location,
-            model_id=model_id
-        )
-    else:
-        analyzer = EditalAnalyzer(
-            project_id=project_id,
-            location=location,
-            model_id=model_id
-        )
+    # For now, always use the refactored analyzer
+    analyzer = EditalAnalyzer(
+        project_id=project_id,
+        location=location,
+        model_id=model_id
+    )
     
     # Initialize the analyzer (sets up Vertex AI client)
     await analyzer.initialize()

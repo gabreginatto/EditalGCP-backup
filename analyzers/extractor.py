@@ -109,50 +109,69 @@ class DocumentExtractor:
             return ""
 
     async def _extract_zip(self, zip_path: str, extract_dir: str) -> List[str]:
-        """Extract ZIP archive and return list of extracted PDF files."""
+        """Extract ZIP archive and return list of extracted document files."""
         logger.info(f"Extracting ZIP archive: {zip_path}")
-        pdf_files = []
+        doc_files = []
         
         def extract_sync():
-            nonlocal pdf_files
-            self._extract_zip_sync(zip_path, extract_dir, pdf_files)
+            nonlocal doc_files
+            self._extract_zip_sync(zip_path, extract_dir, doc_files)
         
         await asyncio.get_event_loop().run_in_executor(None, extract_sync)
-        logger.info(f"Extracted {len(pdf_files)} PDF files from ZIP")
-        return pdf_files
+        logger.info(f"Extracted {len(doc_files)} document files from ZIP")
+        return doc_files
 
-    def _extract_zip_sync(self, zip_path: str, extract_dir: str, pdf_files: List[str]):
-        """Synchronous ZIP extraction."""
+    def _extract_zip_sync(self, zip_path: str, extract_dir: str, doc_files: List[str]):
+        """Synchronous ZIP extraction with support for nested archives."""
         try:
             with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                # First, extract all files
                 for file_info in zip_ref.infolist():
                     if not file_info.is_dir():
                         # Extract file
                         zip_ref.extract(file_info, extract_dir)
                         extracted_path = os.path.join(extract_dir, file_info.filename)
                         
-                        # Check if it's a PDF
-                        if file_info.filename.lower().endswith('.pdf'):
-                            pdf_files.append(extracted_path)
+                        file_lower = file_info.filename.lower()
+                        
+                        # Check if it's a document file
+                        if file_lower.endswith('.pdf'):
+                            doc_files.append(extracted_path)
                             logger.info(f"Extracted PDF: {file_info.filename}")
+                        elif file_lower.endswith(('.xlsx', '.xls')):
+                            doc_files.append(extracted_path)
+                            logger.info(f"Extracted Excel: {file_info.filename}")
+                        elif file_lower.endswith('.docx'):
+                            doc_files.append(extracted_path)
+                            logger.info(f"Extracted DOCX: {file_info.filename}")
+                        
+                        # Check if it's a nested ZIP file
+                        elif file_lower.endswith('.zip'):
+                            logger.info(f"Found nested ZIP: {file_info.filename}")
+                            # Create subdirectory for nested extraction
+                            nested_dir = os.path.join(extract_dir, f"{Path(file_info.filename).stem}_extracted")
+                            os.makedirs(nested_dir, exist_ok=True)
+                            # Recursively extract nested ZIP
+                            self._extract_zip_sync(extracted_path, nested_dir, doc_files)
+                            
         except Exception as e:
             logger.error(f"Failed to extract ZIP {zip_path}: {e}")
 
     async def _extract_rar(self, rar_path: str, extract_dir: str) -> List[str]:
-        """Extract RAR archive and return list of extracted PDF files."""
+        """Extract RAR archive and return list of extracted document files."""
         logger.info(f"Extracting RAR archive: {rar_path}")
-        pdf_files = []
+        doc_files = []
         
         def extract_sync():
-            nonlocal pdf_files  
-            self._extract_rar_sync(rar_path, extract_dir, pdf_files)
+            nonlocal doc_files  
+            self._extract_rar_sync(rar_path, extract_dir, doc_files)
         
         await asyncio.get_event_loop().run_in_executor(None, extract_sync)
-        logger.info(f"Extracted {len(pdf_files)} PDF files from RAR")
-        return pdf_files
+        logger.info(f"Extracted {len(doc_files)} document files from RAR")
+        return doc_files
 
-    def _extract_rar_sync(self, rar_path: str, extract_dir: str, pdf_files: List[str]):
-        """Synchronous RAR extraction."""
+    def _extract_rar_sync(self, rar_path: str, extract_dir: str, doc_files: List[str]):
+        """Synchronous RAR extraction with support for nested archives."""
         try:
             with rarfile.RarFile(rar_path, 'r') as rar_ref:
                 for file_info in rar_ref.infolist():
@@ -160,9 +179,32 @@ class DocumentExtractor:
                         rar_ref.extract(file_info, extract_dir)
                         extracted_path = os.path.join(extract_dir, file_info.filename)
                         
-                        if file_info.filename.lower().endswith('.pdf'):
-                            pdf_files.append(extracted_path)
+                        file_lower = file_info.filename.lower()
+                        
+                        # Check if it's a document file
+                        if file_lower.endswith('.pdf'):
+                            doc_files.append(extracted_path)
                             logger.info(f"Extracted PDF: {file_info.filename}")
+                        elif file_lower.endswith(('.xlsx', '.xls')):
+                            doc_files.append(extracted_path)
+                            logger.info(f"Extracted Excel: {file_info.filename}")
+                        elif file_lower.endswith('.docx'):
+                            doc_files.append(extracted_path)
+                            logger.info(f"Extracted DOCX: {file_info.filename}")
+                        
+                        # Check for nested archives
+                        elif file_lower.endswith('.zip'):
+                            logger.info(f"Found nested ZIP in RAR: {file_info.filename}")
+                            nested_dir = os.path.join(extract_dir, f"{Path(file_info.filename).stem}_extracted")
+                            os.makedirs(nested_dir, exist_ok=True)
+                            self._extract_zip_sync(extracted_path, nested_dir, doc_files)
+                            
+                        elif file_lower.endswith('.rar'):
+                            logger.info(f"Found nested RAR: {file_info.filename}")
+                            nested_dir = os.path.join(extract_dir, f"{Path(file_info.filename).stem}_extracted")
+                            os.makedirs(nested_dir, exist_ok=True)
+                            self._extract_rar_sync(extracted_path, nested_dir, doc_files)
+                            
         except Exception as e:
             logger.error(f"Failed to extract RAR {rar_path}: {e}")
 
@@ -393,9 +435,15 @@ class DocumentExtractor:
         
         logger.info(f"Sheet {sheet_name} - Detected columns: desc={desc_col}, qty={qty_col}, unit={unit_col}, value={value_col}")
         
+        # If no description column found, can't extract items
+        if desc_col is None:
+            logger.warning(f"No description column found in sheet {sheet_name}, skipping item extraction")
+            return items
+        
         # Extract items
         for index, row in df.iterrows():
-            if pd.isna(row.get(desc_col)) or str(row.get(desc_col)).strip() == "":
+            desc_value = row.get(desc_col)
+            if pd.isna(desc_value) or str(desc_value).strip() == "":
                 continue
             
             item = {
@@ -418,7 +466,9 @@ class DocumentExtractor:
 
     def _find_column(self, columns: List[str], patterns: List[str]) -> str:
         """Find column that matches any of the given patterns."""
-        columns_lower = [col.lower() for col in columns]
+        # Filter out None values and convert to string
+        columns_str = [str(col) if col is not None else "" for col in columns]
+        columns_lower = [col.lower() for col in columns_str]
         
         for pattern in patterns:
             for i, col in enumerate(columns_lower):

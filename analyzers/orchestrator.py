@@ -371,11 +371,11 @@ class EditalAnalyzer:
             if self.config["save_markdown_reports"]:
                 # Consolidated report
                 consolidated_path = os.path.join(output_dir, f"{base_name}_consolidated.md")
-                await self._save_file_sync(consolidated_path, consolidated_report)
+                self._save_file_sync(consolidated_path, consolidated_report)
                 
                 # Detailed markdown
                 markdown_path = os.path.join(output_dir, f"{base_name}_detailed.md")
-                await self._save_file_sync(markdown_path, markdown_report)
+                self._save_file_sync(markdown_path, markdown_report)
             
             logger.info(f"Analysis results saved to: {output_dir}")
             

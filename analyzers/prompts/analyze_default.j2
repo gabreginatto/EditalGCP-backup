@@ -1,0 +1,96 @@
+TAREFA: Analisar documento de licitação/processo e extrair informações estruturadas em formato JSON com FOCO ESPECIAL EM VALORES FINANCEIROS.
+
+INSTRUÇÕES IMPORTANTES:
+1. Procure informações em TODO o documento, incluindo anexos, termos de referência, editais, atas, etc.
+2. Para tabelas de itens, extraia TODOS os dados disponíveis: item, descrição, quantidade, unidade, valor unitário, valor total
+3. Se encontrar múltiplos lotes, organize-os separadamente
+4. Para valores monetários, mantenha o formato original (R$ X.XXX,XX)
+5. Para datas, use formato DD/MM/AAAA quando possível
+
+🎯 EXTRAÇÃO DE ITENS - ATENÇÃO ESPECIAL:
+- Extraia QUALQUER tipo de produto, material, serviço ou item sendo licitado
+- Inclua: químicos, reagentes, materiais biológicos, equipamentos, peças, materiais de construção, serviços, etc.
+- NUNCA ignore itens por não serem familiares - se estão numa planilha de orçamento, devem ser extraídos
+- Procure tabelas/listas com estrutura: ITEM | DESCRIÇÃO | QUANTIDADE | UNIDADE 
+- Mesmo que não haja valores financeiros, extraia descrição, quantidade e unidade
+- Se encontrar códigos de produtos (ex: 296637, 332930), inclua na descrição
+- IMPORTANTE: Para tabelas grandes (>20 itens), extraia os primeiros 30 itens mais representativos
+- Mantenha descrições concisas (máximo 200 chars por item) para evitar JSON corrompido
+
+⚠️ ATENÇÃO ESPECIAL PARA VALORES FINANCEIROS:
+- Procure ATENTAMENTE por qualquer valor em R$ (Real) ou US$ (Dólar) em TODO o documento
+- Valores podem aparecer como: R$ 1.000,00 | R$ 1000,00 | 1.000,00 reais | mil reais | US$ 500.00
+- Verifique seções como: orçamento, planilha de custos, valor estimado, preço máximo, dotação orçamentária
+- Identifique se é valor UNITÁRIO, TOTAL, POR LOTE, ou GLOBAL do processo
+- Inclua valores de garantia, seguros, multas se mencionados
+- Se não encontrar valores explícitos, procure por termos como "conforme orçamento anexo", "valor a ser definido", "sigilo orçamentário"
+
+RETORNE UM JSON VÁLIDO com a seguinte estrutura:
+{
+  "processo_id": "string - número do processo/edital",
+  "city": "string - cidade/município",
+  "organization": "string - órgão/empresa responsável",
+  "object_description": "string - objeto da licitação",
+  "opening_date": "string - data de abertura (DD/MM/AAAA)",
+  "proposal_deadline": "string - prazo para propostas (DD/MM/AAAA)",
+  "estimated_total_value": "string - valor total estimado (OBRIGATÓRIO: procure intensivamente por valores em R$ ou US$)",
+  "financial_details": {
+    "budget_amount": "string - valor do orçamento se encontrado",
+    "unit_prices": ["array de valores unitários encontrados"],
+    "total_amounts": ["array de valores totais por lote ou global"],
+    "currency": "string - moeda (R$ ou US$ ou ambas)",
+    "financial_source": "string - onde foi encontrada a informação financeira (ex: planilha anexa, orçamento detalhado)",
+    "budget_notes": "string - observações sobre sigilo, estimativas, etc."
+  },
+  "participation_requirements": [
+    "string - requisito 1",
+    "string - requisito 2"
+  ],
+  "evaluation_criteria": [
+    "string - critério 1",
+    "string - critério 2"
+  ],
+  "lotes": [
+    {
+      "lote_number": "string - número do lote",
+      "description": "string - descrição do lote",
+      "total_value": "string - valor total do lote",
+      "items": [
+        {
+          "item_number": "string",
+          "description": "string - descrição completa do item",
+          "quantity": "string - quantidade",
+          "unit": "string - unidade",
+          "estimated_value": "string - valor unitário estimado",
+          "specifications": "string - especificações técnicas resumidas"
+        }
+      ]
+    }
+  ],
+  "technical_specifications": {
+    "key1": "especificação técnica importante 1",
+    "key2": "especificação técnica importante 2"
+  },
+  "contact_info": {
+    "address": "string - endereço",
+    "phone": "string - telefone", 
+    "email": "string - email",
+    "website": "string - site"
+  },
+  "documents_analyzed": [
+    "nome do documento/seção analisada"
+  ]
+}
+
+REGRAS PARA EXTRAÇÃO:
+- Se um campo não for encontrado, use null
+- Para arrays vazios, use []
+- Para objetos vazios, use {}
+- Seja preciso com números e valores
+- Mantenha descrições concisas mas informativas
+- Extraia TODOS os itens de tabelas encontradas (químicos, biológicos, equipamentos, materiais, etc.)
+- SEMPRE inclua códigos de produtos quando disponíveis (ex: "296637 - MEIO A-1...")
+- Para especificações técnicas, extraia requisitos de qualidade, validade, embalagem, certificações, etc.
+
+Documento para análise:
+{{DOCUMENT_TEXT}}

@@ -128,7 +128,8 @@ class EditalAnalyzer:
     """
     def __init__(self, project_id: str, location: str = "us-central1", 
                  model_id: str = "gemini-2.0-flash-001",
-                 output_dir: str = "analysis_results"):
+                 output_dir: str = "analysis_results",
+                 debug: bool = False):
         """
         Initialize the EditalAnalyzer with Google Cloud project settings.
         
@@ -137,11 +138,13 @@ class EditalAnalyzer:
             location: Vertex AI location (default: us-central1)
             model_id: Gemini model ID (default: gemini-2.0-flash-001)
             output_dir: Directory to save analysis results (default: analysis_results)
+            debug: Enable debug logging for detailed processing info (default: False)
         """
         self.project_id = project_id
         self.location = location
         self.model_id = model_id
         self.output_dir = output_dir
+        self.debug = debug
         self.initialized = False
         self.model = None
 
@@ -310,6 +313,119 @@ class EditalAnalyzer:
 
         return result
 
+    def _extract_preview_text(self, file_path: str, max_chars: int = 3000) -> str:
+        """
+        Extract a preview of text from a file for content analysis.
+        
+        Args:
+            file_path: Path to the file
+            max_chars: Maximum characters to extract for preview
+            
+        Returns:
+            Preview text (first page or few paragraphs)
+        """
+        try:
+            if file_path.lower().endswith('.pdf'):
+                import pdfplumber
+                with pdfplumber.open(file_path) as pdf:
+                    if len(pdf.pages) > 0:
+                        text = pdf.pages[0].extract_text() or ""
+                        return text[:max_chars]
+            elif file_path.lower().endswith(('.docx', '.doc')):
+                try:
+                    import python_docx2txt
+                    text = python_docx2txt.process(file_path) or ""
+                    return text[:max_chars]
+                except ImportError:
+                    logger.warning("python-docx2txt not available for DOCX preview")
+            return ""
+        except Exception as e:
+            if self.debug:
+                logger.warning(f"Failed to extract preview from {file_path}: {e}")
+            return ""
+
+    def _looks_like_administrative_document(self, filename: str, preview_text: str = "") -> bool:
+        """
+        Determine if a document appears to be administrative/boilerplate based on filename and content.
+        
+        Args:
+            filename: Name of the file
+            preview_text: Preview of file content
+            
+        Returns:
+            True if document appears administrative, False otherwise
+        """
+        filename_lower = filename.lower()
+        
+        # Administrative keywords in filename
+        admin_keywords = [
+            "comunicado", "aviso", "ata", "termo de visita", "credenciamento",
+            "declaracao", "modelo", "minuta", "carta", "fianca", "garantia",
+            "homologacao", "resultado", "habilitacao", "integridade",
+            "enquadramento", "beneficiaria", "visita tecnica"
+        ]
+        
+        # Check filename for administrative keywords
+        if any(keyword in filename_lower for keyword in admin_keywords):
+            return True
+            
+        # Content-based heuristics if preview is available
+        if preview_text:
+            preview_lower = preview_text.lower()
+            
+            # Check for absence of technical/financial terms
+            technical_terms = ['valor', 'preço', 'lote', 'quantidade', 'objeto', 'especificação', 
+                             'item', 'unidade', 'material', 'serviço', 'fornecimento',
+                             'r$', 'reais', 'orçamento', 'proposta']
+            
+            # Check for presence of boilerplate phrases
+            boilerplate_phrases = ['torna público', 'nos termos do art', 'fica estabelecido',
+                                 'considerando', 'resolve:', 'art.', 'lei n°', 'decreto']
+            
+            technical_count = sum(1 for term in technical_terms if term in preview_lower)
+            boilerplate_count = sum(1 for phrase in boilerplate_phrases if phrase in preview_lower)
+            
+            # If has lots of boilerplate and few technical terms, likely administrative
+            if boilerplate_count >= 2 and technical_count <= 1:
+                return True
+                
+            # Very short content might be just a notice
+            if len(preview_text.strip()) < 200:
+                return True
+                
+        return False
+
+    async def _filter_administrative_documents(self, file_paths: List[str]) -> List[str]:
+        """
+        Filter out administrative documents from a list of file paths.
+        
+        Args:
+            file_paths: List of file paths to filter
+            
+        Returns:
+            List of relevant (non-administrative) file paths
+        """
+        relevant_files = []
+        
+        for file_path in file_paths:
+            filename = os.path.basename(file_path)
+            
+            # Extract preview for content analysis
+            preview_text = self._extract_preview_text(file_path)
+            
+            # Check if document appears administrative
+            if self._looks_like_administrative_document(filename, preview_text):
+                if self.debug:
+                    logger.info(f"Skipping '{filename}' (administrative document)")
+                continue
+                
+            # File passed the filter
+            relevant_files.append(file_path)
+            if self.debug:
+                logger.info(f"Selected for analysis: '{filename}'")
+                
+        return relevant_files
+
     async def _analyze_archive(self, archive_path: str, extension: str) -> Dict[str, Any]:
         """
         Extract PDFs from an archive file and analyze them.
@@ -342,96 +458,84 @@ class EditalAnalyzer:
                     "error": "No PDF files found in archive"
                 }
 
-            # Smart document prioritization and filtering
-            relevant_files = []
-            high_priority_files = []
-            medium_priority_files = []
-            low_priority_files = []
+            # Enhanced administrative document filtering
+            if self.debug:
+                logger.info(f"Starting administrative document filtering for {len(pdf_files)} files")
             
-            # First pass: classify all files by priority
-            for file_path in pdf_files:
-                priority = self._classify_document_priority(file_path)
-                if priority == 'high':
-                    high_priority_files.append(file_path)
-                elif priority == 'medium':
-                    medium_priority_files.append(file_path)
-                else:  # low priority
-                    low_priority_files.append(file_path)
+            # Filter out administrative documents using new filtering method
+            relevant_files = await self._filter_administrative_documents(pdf_files)
             
-            logger.info(f"Document priority classification: {len(high_priority_files)} high, {len(medium_priority_files)} medium, {len(low_priority_files)} low priority")
-            
-            # Second pass: process high and medium priority files only (skip low priority by default)
-            files_to_process = high_priority_files + medium_priority_files
-            
-            if low_priority_files:
-                logger.info(f"Skipping {len(low_priority_files)} low priority administrative/template documents:")
-                for file_path in low_priority_files:
-                    logger.info(f"  - {os.path.basename(file_path)} (administrative document)")
-            
-            for file_path in files_to_process:
-                preview_text = await self._extract_text_preview(file_path)
-                if not preview_text or preview_text.strip() == "":
-                    logger.info(f"Skipping file {file_path} due to empty content or no text.")
-                    continue
-                try:
-                    is_relevant = await self._classify_relevance(file_path, preview_text)
-                except Exception as e:
-                    logger.error(f"Relevance classification failed for {file_path}: {e}")
-                    is_relevant = True  # default to include if classification fails
-                if not is_relevant:
-                    logger.info(f"Skipping file {file_path}: determined as not relevant.")
-                    continue
-                relevant_files.append(file_path)
-
             if not relevant_files:
                 logger.warning(f"No relevant documents found in archive: {archive_path}")
                 return {
                     "success": False,
                     "original_file": archive_path,
-                    "error": "No relevant documents found in archive"
+                    "error": "No relevant documents found in archive after filtering"
                 }
 
-            # Enhanced logging for smart filtering results
-            total_processed = len(files_to_process)
-            total_skipped_by_priority = len(low_priority_files)
-            total_skipped_by_relevance = total_processed - len(relevant_files)
+            # Enhanced logging for filtering results
+            total_skipped = len(pdf_files) - len(relevant_files)
             
-            logger.info(f"Smart filtering results:")
+            logger.info(f"Administrative document filtering results:")
             logger.info(f"  📁 Total extracted: {len(pdf_files)} files")
-            logger.info(f"  🚀 High priority: {len(high_priority_files)} files") 
-            logger.info(f"  ⚖️  Medium priority: {len(medium_priority_files)} files")
-            logger.info(f"  ⏩ Skipped (low priority): {total_skipped_by_priority} files")
-            logger.info(f"  ❌ Skipped (not relevant): {total_skipped_by_relevance} files")
+            logger.info(f"  ⏩ Skipped (administrative): {total_skipped} files")
             logger.info(f"  ✅ Selected for analysis: {len(relevant_files)} files")
             
-            efficiency_improvement = (total_skipped_by_priority + total_skipped_by_relevance) / len(pdf_files) * 100
-            logger.info(f"  📈 Processing efficiency: {efficiency_improvement:.1f}% reduction in files to analyze")
+            if total_skipped > 0:
+                efficiency_improvement = total_skipped / len(pdf_files) * 100
+                logger.info(f"  📈 Processing efficiency: {efficiency_improvement:.1f}% reduction in files to analyze")
 
-            # Third pass: Remove duplicate content to save processing time and costs
-            unique_files = await self._filter_duplicate_content(relevant_files)
+            # Parallel analysis with semaphore to limit concurrent operations
+            if self.debug:
+                logger.info(f"Starting parallel analysis of {len(relevant_files)} files with max 2 concurrent operations")
             
-            duplicates_removed = len(relevant_files) - len(unique_files)
-            if duplicates_removed > 0:
-                logger.info(f"🔄 Duplicate content detection: removed {duplicates_removed} duplicate files")
-                logger.info(f"  📉 Additional efficiency gain: {duplicates_removed/len(pdf_files)*100:.1f}% cost savings")
+            # Create semaphore to limit concurrent operations to 2
+            semaphore = asyncio.Semaphore(2)
             
-            # Analyze each unique file
-            results = []
-            for file_path in unique_files:
-                # Move the file to the standard PDF directory for analysis
-                base_dir = os.path.dirname(os.path.dirname(archive_path))
-                pdf_dir = os.path.join(base_dir, "pdfs")
-                os.makedirs(pdf_dir, exist_ok=True)
-                file_name = os.path.basename(file_path)
-                target_path = os.path.join(pdf_dir, f"{os.path.splitext(os.path.basename(archive_path))[0]}_{file_name}")
-                # Avoid name conflicts
-                if os.path.exists(target_path):
-                    base_name, ext = os.path.splitext(file_name)
-                    target_path = os.path.join(pdf_dir, f"{os.path.splitext(os.path.basename(archive_path))[0]}_{base_name}_{int(time.time())}{ext}")
-                shutil.copy2(file_path, target_path)
-                logger.info(f"Copied extracted file to: {target_path}")
-                result = await self._analyze_pdf(target_path)
-                results.append(result)
+            async def analyze_single_file(file_path: str) -> Dict[str, Any]:
+                """Analyze a single file with semaphore control"""
+                async with semaphore:
+                    if self.debug:
+                        logger.info(f"Starting analysis of: {os.path.basename(file_path)}")
+                    
+                    # Move the file to the standard PDF directory for analysis
+                    base_dir = os.path.dirname(os.path.dirname(archive_path))
+                    pdf_dir = os.path.join(base_dir, "pdfs")
+                    os.makedirs(pdf_dir, exist_ok=True)
+                    file_name = os.path.basename(file_path)
+                    target_path = os.path.join(pdf_dir, f"{os.path.splitext(os.path.basename(archive_path))[0]}_{file_name}")
+                    
+                    # Avoid name conflicts
+                    if os.path.exists(target_path):
+                        base_name, ext = os.path.splitext(file_name)
+                        target_path = os.path.join(pdf_dir, f"{os.path.splitext(os.path.basename(archive_path))[0]}_{base_name}_{int(time.time())}{ext}")
+                    
+                    shutil.copy2(file_path, target_path)
+                    if self.debug:
+                        logger.info(f"Copied extracted file to: {target_path}")
+                    
+                    result = await self._analyze_pdf(target_path)
+                    
+                    if self.debug:
+                        success_status = "✅ Success" if result.get("success", False) else "❌ Failed"
+                        logger.info(f"Completed analysis of: {os.path.basename(file_path)} - {success_status}")
+                    
+                    return result
+            
+            # Run all analyses in parallel with limited concurrency
+            analysis_tasks = [analyze_single_file(file_path) for file_path in relevant_files]
+            results = await asyncio.gather(*analysis_tasks, return_exceptions=True)
+            
+            # Handle any exceptions that occurred during analysis
+            final_results = []
+            for i, result in enumerate(results):
+                if isinstance(result, Exception):
+                    logger.error(f"Analysis failed for file {os.path.basename(relevant_files[i])}: {result}")
+                    final_results.append({"success": False, "error": str(result), "original_file": relevant_files[i]})
+                else:
+                    final_results.append(result)
+            
+            results = final_results
 
             # Get count of successful analyses
             successful = sum(1 for r in results if r.get("success", False))
@@ -709,16 +813,48 @@ class EditalAnalyzer:
             merged = json_data_list[0].copy()
             logger.info("Using first available data for consolidation")
         
-        # Override basic info with the most complete version if available
-        if best_basic_info and best_basic_info != merged:
-            logger.info("Overriding basic info with more complete data")
-            merged['processo_id'] = best_basic_info.get('processo_id', merged.get('processo_id'))
-            merged['city'] = best_basic_info.get('city', merged.get('city'))
-            merged['organization'] = best_basic_info.get('organization', merged.get('organization'))
-            merged['object_description'] = best_basic_info.get('object_description', merged.get('object_description'))
-            merged['opening_date'] = best_basic_info.get('opening_date', merged.get('opening_date'))
-            merged['proposal_deadline'] = best_basic_info.get('proposal_deadline', merged.get('proposal_deadline'))
-            merged['estimated_total_value'] = best_basic_info.get('estimated_total_value', merged.get('estimated_total_value'))
+        # ENHANCED MERGE: Preserve ALL non-null values from ALL sources
+        # Merge fields intelligently - keep tabular for lotes/items, preserve all other data
+        
+        # Priority for basic info: best_basic_info > tabular_data > regular_data > first available
+        for field in ['processo_id', 'city', 'organization', 'object_description', 'opening_date', 'proposal_deadline', 'estimated_total_value']:
+            best_value = None
+            
+            # Check each source in priority order
+            for source in [best_basic_info, tabular_data, regular_data] + json_data_list:
+                if source and source.get(field) and source.get(field) != 'None':
+                    best_value = source.get(field)
+                    break
+            
+            if best_value:
+                merged[field] = best_value
+        
+        # Merge participation requirements from ALL sources
+        all_requirements = []
+        for json_data in json_data_list:
+            requirements = json_data.get('participation_requirements', [])
+            if isinstance(requirements, list):
+                all_requirements.extend(requirements)
+        # Remove duplicates while preserving order
+        merged['participation_requirements'] = list(dict.fromkeys(all_requirements))
+        
+        # Merge evaluation criteria from ALL sources
+        all_criteria = []
+        for json_data in json_data_list:
+            criteria = json_data.get('evaluation_criteria', [])
+            if isinstance(criteria, list):
+                all_criteria.extend(criteria)
+        merged['evaluation_criteria'] = list(dict.fromkeys(all_criteria))
+        
+        # Merge contact info from all sources
+        merged_contact = merged.get('contact_info', {})
+        for json_data in json_data_list:
+            contact = json_data.get('contact_info', {})
+            if isinstance(contact, dict):
+                for key, value in contact.items():
+                    if value and not merged_contact.get(key):
+                        merged_contact[key] = value
+        merged['contact_info'] = merged_contact
         
         # Merge additional specifications from all documents
         merged_specifications = merged.get('technical_specifications', {})
@@ -727,9 +863,53 @@ class EditalAnalyzer:
                 merged_specifications.update(json_data['technical_specifications'])
         merged['technical_specifications'] = merged_specifications
         
+        # CRITICAL FIX: Merge ALL lotes from ALL sources, preserving lote numbers
+        merged_lotes = {}
+        
+        for json_data in json_data_list:
+            for lote in json_data.get('lotes', []):
+                lote_num = lote.get('lote_number') or 'unknown'
+                if lote_num not in merged_lotes:
+                    # Create new lote entry
+                    merged_lotes[lote_num] = {
+                        'lote_number': lote_num,
+                        'description': lote.get('description', ''),
+                        'total_value': lote.get('total_value'),
+                        'items': []
+                    }
+                else:
+                    # Update description if current one is empty
+                    if not merged_lotes[lote_num]['description'] and lote.get('description'):
+                        merged_lotes[lote_num]['description'] = lote.get('description')
+                    # Update total_value if current one is empty
+                    if not merged_lotes[lote_num]['total_value'] and lote.get('total_value'):
+                        merged_lotes[lote_num]['total_value'] = lote.get('total_value')
+                
+                # Add all items from this lote, avoiding duplicates
+                existing_items = {item.get('item_number', ''): item for item in merged_lotes[lote_num]['items']}
+                
+                for item in lote.get('items', []):
+                    item_num = item.get('item_number', '')
+                    if item_num not in existing_items or not existing_items[item_num].get('description'):
+                        # Add new item or replace if existing one has no description
+                        merged_lotes[lote_num]['items'].append(item)
+                    elif existing_items[item_num].get('description') and not item.get('specifications'):
+                        # Keep existing item but update with any missing specifications
+                        if item.get('specifications'):
+                            existing_items[item_num]['specifications'] = item.get('specifications')
+        
+        # Convert lotes dict back to list and sort by lote number
+        merged['lotes'] = list(merged_lotes.values())
+        merged['lotes'].sort(key=lambda x: self._safe_lote_sort_key(x.get('lote_number', 'unknown')))
+        
         # Mark the data source for later reference
         if tabular_data:
             merged['_primary_source'] = 'tabular'
+        
+        # Log merge results
+        total_lotes = len(merged['lotes'])
+        total_items = sum(len(lote.get('items', [])) for lote in merged['lotes'])
+        logger.info(f"Merged data: {total_lotes} lotes, {total_items} total items")
         
         return merged
 
@@ -788,72 +968,116 @@ class EditalAnalyzer:
                 md_content.append("- Valores podem estar em anexos não disponíveis")
                 md_content.append("- Recomenda-se consultar edital completo ou contatar órgão licitante")
             md_content.append("")
-        # CRUCIAL: Detailed specifications table - use 5-column format for tabular data
-        if merged_data.get('lotes') and merged_data['lotes'][0].get('items'):
+        # CRUCIAL: Detailed specifications table - handle ALL lotes with financial totals
+        if merged_data.get('lotes'):
             md_content.append("## 🔧 ESPECIFICAÇÕES TÉCNICAS DETALHADAS")
             md_content.append("*Especificações extraídas e preservadas dos documentos originais*")
             md_content.append("")
             
-            # Check if this is tabular data and use appropriate format
+            # Check if this is tabular data
             is_tabular = merged_data.get('_primary_source') == 'tabular' or merged_data.get('extraction_method') == 'specialized_tabular'
-            items = merged_data['lotes'][0]['items']
             
-            # Detect if items have quantity/unit data to decide format
-            has_quantity_data = any(item.get('quantity') and item.get('unit') and 
-                                  item.get('quantity') != 'N/A' and item.get('unit') != 'N/A' 
-                                  for item in items)
+            # Calculate total items across all lotes
+            total_items = sum(len(lote.get('items', [])) for lote in merged_data['lotes'])
+            total_lotes = len(merged_data['lotes'])
             
-            if is_tabular or has_quantity_data:
-                # Use 5-column tabular format
-                md_content.append("| Item | Descrição | Quantidade | Unidade | Especificação |")
-                md_content.append("|------|-----------|------------|---------|---------------|")
-                
-                # Sort items by item number
-                items_sorted = sorted(items, key=lambda x: self._safe_item_sort_key(x.get('item_number', '')))
-                
-                for item in items_sorted:
-                    item_num = item.get('item_number', '')
-                    description = item.get('description', '')
-                    quantity = item.get('quantity', '-')
-                    unit = item.get('unit', '-')
-                    specification = item.get('specifications', 'N/A')
-                    
-                    # Clean up fields for table display
-                    description = description.replace('|', '\\|')[:80] + ('...' if len(description) > 80 else '')
-                    specification = specification.replace('|', '\\|')[:100] + ('...' if len(str(specification)) > 100 else '') if specification and specification != 'N/A' else 'N/A'
-                    
-                    md_content.append(f"| {item_num} | {description} | {quantity} | {unit} | {specification} |")
-            else:
-                # Use 3-column format for regular analysis
-                md_content.append("| Item | Descrição | Especificação |")
-                md_content.append("|------|-----------|---------------|")
-                
-                items_sorted = sorted(items, key=lambda x: self._safe_item_sort_key(x.get('item_number', '')))
-                
-                for item in items_sorted:
-                    item_num = item.get('item_number', '')
-                    description = item.get('description', '')
-                    specification = item.get('specifications', 'Não especificado')
-                    
-                    # Clean up the specification for table display
-                    if specification and specification != 'Não especificado':
-                        specification = specification.replace('|', '\\|')
-                        if len(specification) > 200:
-                            specification = specification[:197] + "..."
-                    else:
-                        specification = "A definir"
-                    
-                    md_content.append(f"| {item_num} | {description} | {specification} |")
+            # Add summary if multiple lotes
+            if total_lotes > 1:
+                md_content.append(f"**📊 Resumo:** {total_lotes} lotes, {total_items} itens totais")
+                md_content.append("")
             
-            md_content.append("")
+            # Process each lote
+            for lote_idx, lote in enumerate(merged_data['lotes']):
+                items = lote.get('items', [])
+                if not items:
+                    continue
+                    
+                lote_num = lote.get('lote_number', 'unknown')
+                lote_desc = lote.get('description', '')
+                lote_total = lote.get('total_value')
+                
+                # Lote header
+                if total_lotes > 1:
+                    md_content.append(f"### 📋 Lote {lote_num}")
+                    if lote_desc:
+                        md_content.append(f"**Descrição:** {lote_desc}")
+                    if lote_total:
+                        md_content.append(f"**💰 Valor Total do Lote:** {lote_total}")
+                    md_content.append("")
+                
+                # Detect if items have quantity/unit data to decide format
+                has_quantity_data = any(item.get('quantity') and item.get('unit') and 
+                                      item.get('quantity') != 'N/A' and item.get('unit') != 'N/A' 
+                                      for item in items)
+                
+                # Limit items displayed if too many (keep under 200 line target)
+                max_items_to_show = 50 if total_items > 50 else len(items)
+                items_to_show = items[:max_items_to_show]
+                
+                if is_tabular or has_quantity_data:
+                    # Use 5-column tabular format
+                    md_content.append("| Item | Descrição | Quantidade | Unidade | Especificação |")
+                    md_content.append("|------|-----------|------------|---------|---------------|")
+                    
+                    # Sort items by item number
+                    items_sorted = sorted(items_to_show, key=lambda x: self._safe_item_sort_key(x.get('item_number', '')))
+                    
+                    for item in items_sorted:
+                        item_num = item.get('item_number', '')
+                        description = item.get('description', '')
+                        quantity = item.get('quantity', '-')
+                        unit = item.get('unit', '-')
+                        specification = item.get('specifications', 'N/A')
+                        
+                        # Clean up fields for table display with proper escaping
+                        description = description.replace('|', '&#124;').replace('\n', ' ')[:80] + ('...' if len(description) > 80 else '')
+                        specification = str(specification).replace('|', '&#124;').replace('\n', ' ')[:100] + ('...' if len(str(specification)) > 100 else '') if specification and specification != 'N/A' else 'N/A'
+                        
+                        md_content.append(f"| {item_num} | {description} | {quantity} | {unit} | {specification} |")
+                else:
+                    # Use 3-column format for regular analysis
+                    md_content.append("| Item | Descrição | Especificação |")
+                    md_content.append("|------|-----------|---------------|")
+                    
+                    items_sorted = sorted(items_to_show, key=lambda x: self._safe_item_sort_key(x.get('item_number', '')))
+                    
+                    for item in items_sorted:
+                        item_num = item.get('item_number', '')
+                        description = item.get('description', '')
+                        specification = item.get('specifications', 'Não especificado')
+                        
+                        # Clean up fields with proper escaping
+                        description = description.replace('|', '&#124;').replace('\n', ' ')
+                        if specification and specification != 'Não especificado':
+                            specification = str(specification).replace('|', '&#124;').replace('\n', ' ')
+                            if len(specification) > 200:
+                                specification = specification[:197] + "..."
+                        else:
+                            specification = "A definir"
+                        
+                        md_content.append(f"| {item_num} | {description} | {specification} |")
+                
+                md_content.append("")
+                
+                # Show truncation notice if needed
+                if len(items) > max_items_to_show:
+                    remaining = len(items) - max_items_to_show
+                    md_content.append(f"*...e mais {remaining} itens (consulte os documentos originais para lista completa)*")
+                    md_content.append("")
+                
+                # Add spacing between lotes
+                if lote_idx < len(merged_data['lotes']) - 1:
+                    md_content.append("---")
+                    md_content.append("")
             
-            # Add extraction statistics if available
-            total_items = len(items)
+            # Add extraction statistics
             if total_items > 0:
                 md_content.append(f"**📊 Estatísticas de Extração:**")
+                md_content.append(f"- Total de lotes: {total_lotes}")
                 md_content.append(f"- Total de itens extraídos: {total_items}")
                 if is_tabular:
                     md_content.append(f"- Método de extração: Análise tabular especializada")
+                    md_content.append(f"- Fonte: Planilha de Orçamento")  # Source tag as requested
                 else:
                     md_content.append(f"- Método de extração: Análise regular")
                 md_content.append("")
@@ -905,6 +1129,55 @@ class EditalAnalyzer:
             return int(item_number) if item_number and item_number.isdigit() else 999999
         except (ValueError, TypeError):
             return 999999
+    
+    def _safe_lote_sort_key(self, lote_number: str) -> tuple:
+        """Safe sorting key for lote numbers that handles 'unknown' and numeric values"""
+        if lote_number == "unknown":
+            return (1, 0)  # Put unknown lotes at the end
+        try:
+            return (0, int(lote_number))
+        except (ValueError, TypeError):
+            return (0, 999999)
+
+    def _smart_split_by_tokens(self, text: str, token_limit: int = 3500) -> List[str]:
+        """
+        Smart text splitter that estimates tokens and creates chunks.
+        For PT-BR text, we estimate ~4 characters per token on average.
+        
+        Args:
+            text: Text to split
+            token_limit: Maximum tokens per chunk (default 3500)
+            
+        Returns:
+            List of text chunks
+        """
+        # Estimate characters per chunk (4 chars ≈ 1 token for PT-BR)
+        char_limit = token_limit * 4
+        
+        chunks = []
+        # Try to split at natural boundaries
+        paragraphs = text.split('\n\n')
+        current_chunk = ""
+        
+        for para in paragraphs:
+            # If adding this paragraph would exceed limit, save current chunk
+            if len(current_chunk) + len(para) + 2 > char_limit and current_chunk:
+                chunks.append(current_chunk.strip())
+                current_chunk = para
+            else:
+                current_chunk += "\n\n" + para if current_chunk else para
+        
+        # Add the last chunk
+        if current_chunk:
+            chunks.append(current_chunk.strip())
+        
+        # If we have no paragraphs or very long paragraphs, fall back to simple splitting
+        if not chunks or any(len(chunk) > char_limit * 1.5 for chunk in chunks):
+            chunks = []
+            for i in range(0, len(text), char_limit):
+                chunks.append(text[i:i + char_limit])
+        
+        return chunks
 
     async def _generate_consolidated_analysis(self, analyses: List[Dict[str, str]]) -> str:
         """
@@ -928,53 +1201,11 @@ class EditalAnalyzer:
             for i, analysis in enumerate(analyses, 1):
                 formatted_analyses += f"\n\n--- DOCUMENT {i}: {analysis['file_name']} ---\n\n"
                 formatted_analyses += analysis['analysis']
-            # Consolidation prompt
-            prompt = """
-            # TAREFA: CONSOLIDAÇÃO DE ANÁLISES DE DOCUMENTOS DE LICITAÇÃO
-            
-            Você receberá análises de vários documentos relacionados a uma mesma licitação (Edital principal e seus anexos). Cada documento foi analisado separadamente, e agora você deve criar UMA ÚNICA ANÁLISE CONSOLIDADA E ABRANGENTE que combine todas as informações importantes.
-            
-            ## INSTRUÇÕES:
-            
-            1. Mantenha a mesma estrutura das análises individuais, com estas seções:
-               - Cidade/Município
-               - Empresa/Órgão responsável
-               - Objeto da licitação
-               - Especificações técnicas dos produtos/serviços
-               - Valores estimados
-               - Data de abertura
-               - Prazo para envio de propostas
-               - Requisitos para participação
-               - Critérios de julgamento
-            
-            2. RESOLVA CONFLITOS:
-               - Se informações diferentes aparecerem em documentos distintos, priorize a informação mais específica ou mais recente
-               - Se não for possível determinar qual é a correta, inclua ambas indicando a fonte
-            
-            3. CONSOLIDE TABELAS:
-               - Combine tabelas de itens de diferentes documentos
-               - Se o mesmo item aparecer mais de uma vez, mantenha apenas uma entrada com a informação mais completa
-               - Mantenha todas as informações de preços e quantidades
-            
-            4. NÃO REPITA INFORMAÇÕES:
-               - Cada informação deve aparecer apenas uma vez na análise consolidada
-               - Foque em criar um documento único que um leitor possa entender completamente
-            
-            5. PRESERVAÇÃO DE DADOS IMPORTANTES:
-               - Assegure que TODOS os itens, quantidades, valores e especificações estejam na análise consolidada
-               - Não omita informações relevantes presentes em qualquer um dos documentos originais
-            
-            6. FORMATAÇÃO:
-               - Use Markdown para formatar o resultado
-               - Utilize tabelas para apresentar dados tabulares
-               - Mantenha a formatação clara e consistente
-            
-            7. ADICIONE UMA SEÇÃO DE SUMÁRIO no início do documento, antes das seções regulares
-            
-            ### DOCUMENTOS PARA CONSOLIDAÇÃO:
-            """
-            # Combine prompt with analyses
-            full_prompt = prompt + formatted_analyses
+            # Load consolidation prompt from external file
+            from prompt_store import get_prompt
+            prompt = get_prompt("consolidate")
+            # Replace template placeholder with actual documents
+            full_prompt = prompt.replace("{{DOCUMENTS}}", formatted_analyses)
             # Run in executor to avoid blocking the event loop
             loop = asyncio.get_event_loop()
             response = await loop.run_in_executor(
@@ -1412,104 +1643,9 @@ class EditalAnalyzer:
             return "Error: Gemini model not initialized"
         try:
             logger.info(f"Analyzing text with Gemini model: {self.model_id}...")
-            # Enhanced structured prompt for comprehensive data extraction with financial focus
-            prompt = """
-            TAREFA: Analisar documento de licitação/processo e extrair informações estruturadas em formato JSON com FOCO ESPECIAL EM VALORES FINANCEIROS.
-
-            INSTRUÇÕES IMPORTANTES:
-            1. Procure informações em TODO o documento, incluindo anexos, termos de referência, editais, atas, etc.
-            2. Para tabelas de itens, extraia TODOS os dados disponíveis: item, descrição, quantidade, unidade, valor unitário, valor total
-            3. Se encontrar múltiplos lotes, organize-os separadamente
-            4. Para valores monetários, mantenha o formato original (R$ X.XXX,XX)
-            5. Para datas, use formato DD/MM/AAAA quando possível
-
-            🎯 EXTRAÇÃO DE ITENS - ATENÇÃO ESPECIAL:
-            - Extraia QUALQUER tipo de produto, material, serviço ou item sendo licitado
-            - Inclua: químicos, reagentes, materiais biológicos, equipamentos, peças, materiais de construção, serviços, etc.
-            - NUNCA ignore itens por não serem familiares - se estão numa planilha de orçamento, devem ser extraídos
-            - Procure tabelas/listas com estrutura: ITEM | DESCRIÇÃO | QUANTIDADE | UNIDADE 
-            - Mesmo que não haja valores financeiros, extraia descrição, quantidade e unidade
-            - Se encontrar códigos de produtos (ex: 296637, 332930), inclua na descrição
-            - IMPORTANTE: Para tabelas grandes (>20 itens), extraia os primeiros 30 itens mais representativos
-            - Mantenha descrições concisas (máximo 200 chars por item) para evitar JSON corrompido
-
-            ⚠️ ATENÇÃO ESPECIAL PARA VALORES FINANCEIROS:
-            - Procure ATENTAMENTE por qualquer valor em R$ (Real) ou US$ (Dólar) em TODO o documento
-            - Valores podem aparecer como: R$ 1.000,00 | R$ 1000,00 | 1.000,00 reais | mil reais | US$ 500.00
-            - Verifique seções como: orçamento, planilha de custos, valor estimado, preço máximo, dotação orçamentária
-            - Identifique se é valor UNITÁRIO, TOTAL, POR LOTE, ou GLOBAL do processo
-            - Inclua valores de garantia, seguros, multas se mencionados
-            - Se não encontrar valores explícitos, procure por termos como "conforme orçamento anexo", "valor a ser definido", "sigilo orçamentário"
-
-            RETORNE UM JSON VÁLIDO com a seguinte estrutura:
-            {
-              "processo_id": "string - número do processo/edital",
-              "city": "string - cidade/município",
-              "organization": "string - órgão/empresa responsável",
-              "object_description": "string - objeto da licitação",
-              "opening_date": "string - data de abertura (DD/MM/AAAA)",
-              "proposal_deadline": "string - prazo para propostas (DD/MM/AAAA)",
-              "estimated_total_value": "string - valor total estimado (OBRIGATÓRIO: procure intensivamente por valores em R$ ou US$)",
-              "financial_details": {
-                "budget_amount": "string - valor do orçamento se encontrado",
-                "unit_prices": ["array de valores unitários encontrados"],
-                "total_amounts": ["array de valores totais por lote ou global"],
-                "currency": "string - moeda (R$ ou US$ ou ambas)",
-                "financial_source": "string - onde foi encontrada a informação financeira (ex: planilha anexa, orçamento detalhado)",
-                "budget_notes": "string - observações sobre sigilo, estimativas, etc."
-              },
-              "participation_requirements": [
-                "string - requisito 1",
-                "string - requisito 2"
-              ],
-              "evaluation_criteria": [
-                "string - critério 1",
-                "string - critério 2"
-              ],
-              "lotes": [
-                {
-                  "lote_number": "string - número do lote",
-                  "description": "string - descrição do lote",
-                  "total_value": "string - valor total do lote",
-                  "items": [
-                    {
-                      "item_number": "string",
-                      "description": "string - descrição completa do item",
-                      "quantity": "string - quantidade",
-                      "unit": "string - unidade",
-                      "estimated_value": "string - valor unitário estimado",
-                      "specifications": "string - especificações técnicas resumidas"
-                    }
-                  ]
-                }
-              ],
-              "technical_specifications": {
-                "key1": "especificação técnica importante 1",
-                "key2": "especificação técnica importante 2"
-              },
-              "contact_info": {
-                "address": "string - endereço",
-                "phone": "string - telefone", 
-                "email": "string - email",
-                "website": "string - site"
-              },
-              "documents_analyzed": [
-                "nome do documento/seção analisada"
-              ]
-            }
-
-            REGRAS PARA EXTRAÇÃO:
-            - Se um campo não for encontrado, use null
-            - Para arrays vazios, use []
-            - Para objetos vazios, use {}
-            - Seja preciso com números e valores
-            - Mantenha descrições concisas mas informativas
-            - Extraia TODOS os itens de tabelas encontradas (químicos, biológicos, equipamentos, materiais, etc.)
-            - SEMPRE inclua códigos de produtos quando disponíveis (ex: "296637 - MEIO A-1...")
-            - Para especificações técnicas, extraia requisitos de qualidade, validade, embalagem, certificações, etc.
-
-            Documento para análise:
-            """
+            # Load prompt from external file
+            from prompt_store import get_prompt
+            prompt = get_prompt("analyze_default")
             # Increase the character limit for Gemini 2.5 Flash which has larger context window
             max_chars = 1000000  # Gemini 2.5 Flash supports much larger inputs
             if len(text) > max_chars:
@@ -1524,12 +1660,15 @@ class EditalAnalyzer:
                     last_part = text[-600000:] if len(text) > 600000 else text[300000:]
                     text = first_part + "\n...[texto intermediário omitido]...\n" + last_part
 
+            # Replace template placeholder with actual text
+            full_prompt = prompt.replace("{{DOCUMENT_TEXT}}", text)
+            
             # Run in executor to avoid blocking the event loop
             loop = asyncio.get_event_loop()
             response = await loop.run_in_executor(
                 None,
                 lambda: self.model.generate_content(
-                    prompt + text,
+                    full_prompt,
                     generation_config={
                         "max_output_tokens": 8192,  # Increased for structured JSON output
                         "temperature": 0.1,  # Lower for more consistent structured output
@@ -1727,157 +1866,170 @@ class EditalAnalyzer:
 
     async def _analyze_large_document_multipass(self, full_text: str, pdf_path: str) -> str:
         """
-        Multi-pass analysis for large documents (>800k chars) to extract comprehensive item data.
-        Specifically designed for large budget/financial documents with extensive item tables.
+        Multi-pass analysis for large documents using smart chunking with continuation support.
+        Handles documents of any size efficiently with token-aware splitting.
         """
-        logger.info("Starting multi-pass analysis for comprehensive data extraction...")
+        logger.info("Starting multi-pass analysis with smart chunking...")
         
-        # First pass: General document analysis (header, overview, requirements)
-        header_chunk = full_text[:400000]  # First 400k chars
-        logger.info("Pass 1: Analyzing document header and general information...")
-        general_analysis = await self._analyze_with_gemini(header_chunk)
+        # Use smart chunking to split the document
+        chunks = self._smart_split_by_tokens(full_text, token_limit=3500)
+        logger.info(f"Split document into {len(chunks)} chunks for analysis")
         
-        # Parse the general analysis for base data
-        general_json = self._parse_json_response(general_analysis)
-        if not general_json:
-            logger.warning("Failed to parse general analysis, using fallback structure")
-            general_json = {
-                "processo_id": None,
-                "city": None,
-                "organization": None,
-                "object_description": None,
-                "lotes": [],
-                "technical_specifications": {},
-                "financial_details": {},
-                "participation_requirements": [],
-                "evaluation_criteria": [],
-                "contact_info": {},
-                "documents_analyzed": []
-            }
+        # Initialize merged result
+        merged_result = {
+            "processo_id": None,
+            "city": None,
+            "organization": None,
+            "object_description": None,
+            "lotes": [],
+            "technical_specifications": {},
+            "financial_details": {},
+            "participation_requirements": [],
+            "evaluation_criteria": [],
+            "contact_info": {},
+            "documents_analyzed": [],
+            "extraction_method": "multipass_chunked"
+        }
         
-        # Second pass: Hunt for financial/budget data in chunks
-        logger.info("Pass 2: Scanning for financial data and item tables...")
-        budget_keywords = [
-            'planilha', 'orçamento', 'item', 'descrição', 'quantidade', 'unidade', 
-            'preço', 'valor', 'unitário', 'total', 'lote', 'tabela'
-        ]
-        
-        financial_chunks = []
-        chunk_size = 500000  # 500k chars per chunk with overlap
-        overlap = 50000      # 50k chars overlap
-        
-        # Find all sections that likely contain financial/item data
-        pos = 0
-        while pos < len(full_text):
-            chunk_end = min(pos + chunk_size, len(full_text))
-            chunk = full_text[pos:chunk_end]
-            
-            # Check if this chunk contains budget/financial keywords
-            keyword_score = sum(1 for keyword in budget_keywords if keyword.lower() in chunk.lower())
-            
-            if keyword_score >= 3:  # If chunk has 3+ financial keywords
-                logger.info(f"Found financial data chunk at position {pos:,}-{chunk_end:,} (score: {keyword_score})")
-                financial_chunks.append({
-                    'start': pos,
-                    'end': chunk_end,
-                    'text': chunk,
-                    'score': keyword_score
-                })
-            
-            pos += chunk_size - overlap
-        
-        logger.info(f"Found {len(financial_chunks)} financial data chunks for detailed analysis")
-        
-        # Third pass: Extract items from each financial chunk
+        # Track what we've found
+        found_basic_info = False
+        all_lotes = {}
         all_items = []
-        for i, chunk_info in enumerate(financial_chunks):
-            logger.info(f"Pass 3.{i+1}: Extracting items from financial chunk {i+1}/{len(financial_chunks)}")
+        
+        # Process each chunk
+        for i, chunk in enumerate(chunks):
+            logger.info(f"Processing chunk {i+1}/{len(chunks)} ({len(chunk)} chars)")
             
-            # Enhanced prompt specifically for item extraction
-            item_extraction_prompt = """
-            TAREFA: Extrair TODOS os itens de uma planilha de orçamento/licitação.
-
-            INSTRUÇÕES CRÍTICAS:
-            1. Extraia TODOS os itens encontrados na tabela, independente do tipo (químicos, biológicos, equipamentos, etc.)
-            2. Mantenha descrições completas mas concisas (máximo 150 chars por item)
-            3. SEMPRE inclua códigos de produtos quando disponíveis
-            4. Para lotes extensos, extraia no mínimo os primeiros 50 itens mais representativos
-
-            RETORNE UM JSON com esta estrutura EXATA:
-            {
-              "items_found": [
-                {
-                  "item_number": "string",
-                  "description": "string - código + descrição completa",
-                  "quantity": "string",
-                  "unit": "string", 
-                  "estimated_value": "string ou null",
-                  "specifications": "string ou null"
-                }
-              ],
-              "total_items_in_chunk": number,
-              "chunk_analysis": "string - breve resumo do que foi encontrado"
-            }
-
-            Texto para análise:
-            """
+            # Adjust prompt based on what we're looking for
+            if i == 0 or not found_basic_info:
+                # First chunk or still looking for basic info
+                prompt = self._get_analysis_prompt_with_continuation()
+            else:
+                # Subsequent chunks - focus on items/lotes
+                prompt = self._get_item_extraction_prompt_with_continuation()
             
             try:
+                # Analyze chunk
                 chunk_response = await self._analyze_with_gemini_custom(
-                    item_extraction_prompt + chunk_info['text'],
-                    max_output_tokens=16384  # Higher limit for item extraction
+                    prompt + "\n\nTEXTO PARA ANÁLISE:\n" + chunk,
+                    max_output_tokens=3000  # Reduced to ensure completion
                 )
                 
-                chunk_json = self._parse_json_response(chunk_response)
-                if chunk_json and 'items_found' in chunk_json:
-                    items_in_chunk = chunk_json['items_found']
-                    all_items.extend(items_in_chunk)
-                    logger.info(f"Extracted {len(items_in_chunk)} items from chunk {i+1}")
-                else:
-                    logger.warning(f"Failed to extract items from financial chunk {i+1}")
-                    
+                # Parse response
+                chunk_data = self._parse_json_response(chunk_response)
+                if not chunk_data:
+                    logger.warning(f"Failed to parse chunk {i+1}, skipping")
+                    continue
+                
+                # Merge chunk data into result
+                if not found_basic_info and chunk_data.get("processo_id"):
+                    # First time finding basic info
+                    merged_result.update({
+                        "processo_id": chunk_data.get("processo_id"),
+                        "city": chunk_data.get("city"),
+                        "organization": chunk_data.get("organization"),
+                        "object_description": chunk_data.get("object_description"),
+                        "opening_date": chunk_data.get("opening_date"),
+                        "proposal_deadline": chunk_data.get("proposal_deadline"),
+                        "estimated_total_value": chunk_data.get("estimated_total_value")
+                    })
+                    found_basic_info = True
+                
+                # Merge financial details
+                if chunk_data.get("financial_details"):
+                    for key, value in chunk_data["financial_details"].items():
+                        if value and not merged_result["financial_details"].get(key):
+                            merged_result["financial_details"][key] = value
+                
+                # Merge requirements and criteria
+                merged_result["participation_requirements"].extend(
+                    chunk_data.get("participation_requirements", [])
+                )
+                merged_result["evaluation_criteria"].extend(
+                    chunk_data.get("evaluation_criteria", [])
+                )
+                
+                # Process lotes - PRESERVE ALL LOTE NUMBERS
+                for lote in chunk_data.get("lotes", []):
+                    lote_num = lote.get("lote_number") or "unknown"
+                    if lote_num not in all_lotes:
+                        all_lotes[lote_num] = {
+                            "lote_number": lote_num,
+                            "description": lote.get("description", ""),
+                            "total_value": lote.get("total_value"),
+                            "items": []
+                        }
+                    # Add items to the lote
+                    all_lotes[lote_num]["items"].extend(lote.get("items", []))
+                    # Update total value if not set
+                    if not all_lotes[lote_num]["total_value"] and lote.get("total_value"):
+                        all_lotes[lote_num]["total_value"] = lote.get("total_value")
+                
+                # Check for continuation
+                if not chunk_data.get("continue", False):
+                    logger.info(f"Chunk {i+1} indicates no continuation needed")
+                    if i < len(chunks) - 1:
+                        # Still have chunks but model says it's done
+                        # This might mean we've extracted everything important
+                        break
+                        
             except Exception as e:
-                logger.warning(f"Error processing financial chunk {i+1}: {e}")
+                logger.error(f"Error processing chunk {i+1}: {e}")
                 continue
         
-        # Fourth pass: Combine all results
-        logger.info(f"Pass 4: Consolidating results - found {len(all_items)} total items")
+        # Convert lotes dict back to list
+        merged_result["lotes"] = list(all_lotes.values())
         
-        # Merge items into the general analysis
-        if general_json.get('lotes'):
-            # Add items to first lote
-            general_json['lotes'][0]['items'] = all_items[:100]  # Limit to first 100 items for JSON size
-        else:
-            # Create a new lote with all items
-            general_json['lotes'] = [{
-                "lote_number": "1",
-                "description": "Items extracted from budget/financial documents",
-                "items": all_items[:100]  # Limit to first 100 items
-            }]
+        # Sort lotes by number
+        merged_result["lotes"].sort(key=lambda x: self._safe_lote_sort_key(x.get("lote_number", "unknown")))
         
-        # Update item counts
-        if len(all_items) > 100:
-            logger.info(f"Limited output to first 100 items (found {len(all_items)} total)")
+        # Remove duplicates from lists
+        merged_result["participation_requirements"] = list(set(merged_result["participation_requirements"]))
+        merged_result["evaluation_criteria"] = list(set(merged_result["evaluation_criteria"]))
         
-        # Store the enhanced JSON for later use
-        self._last_parsed_json = general_json
+        # Log summary
+        total_items = sum(len(lote.get("items", [])) for lote in merged_result["lotes"])
+        logger.info(f"Multipass analysis complete: {len(merged_result['lotes'])} lotes, {total_items} items")
         
-        # Generate the final consolidated analysis
-        consolidated_analysis = self._create_structured_report(general_json)
+        # Save the JSON data
+        if merged_result["processo_id"]:
+            json_path = await self._save_json_data(merged_result, os.path.basename(pdf_path))
+            if json_path:
+                logger.info(f"Saved multipass JSON analysis: {json_path}")
         
-        # Add multi-pass metadata
-        multipass_info = f"""
-
-## 🔄 MULTI-PASS ANALYSIS SUMMARY
-- **Document Size**: {len(full_text):,} characters
-- **Financial Chunks Analyzed**: {len(financial_chunks)}
-- **Total Items Extracted**: {len(all_items)}
-- **Items in Final Report**: {min(len(all_items), 100)}
-- **Analysis Method**: Multi-pass comprehensive extraction
-
-"""
+        # Generate markdown from the merged data
+        return self._generate_structured_markdown(merged_result, [])
+    
+    def _get_analysis_prompt_with_continuation(self) -> str:
+        """Get the analysis prompt with continuation marker instructions"""
+        from prompt_store import get_prompt
+        return get_prompt("analyze_budget_chunk")
+    
+    def _get_item_extraction_prompt_with_continuation(self) -> str:
+        """Get item extraction prompt for subsequent chunks"""
+        from prompt_store import get_prompt
+        return get_prompt("item_extraction")
+    
+    async def _run_chunked_analysis(self, text: str) -> Dict[str, Any]:
+        """
+        Helper method to run chunked analysis with continuation support.
+        """
+        merged = {"lotes": []}
+        chunks = self._smart_split_by_tokens(text, token_limit=3500)
         
-        return consolidated_analysis + multipass_info
+        for chunk in chunks:
+            try:
+                response = await self._analyze_with_gemini(chunk)
+                data = self._parse_json_response(response)
+                if data:
+                    merged["lotes"].extend(data.get("lotes", []))
+                    if not data.get("continue", False):
+                        break
+            except Exception as e:
+                logger.error(f"Error in chunked analysis: {e}")
+                continue
+                
+        return merged
 
     async def _analyze_with_gemini_custom(self, prompt_and_text: str, max_output_tokens: int = 8192) -> str:
         """
@@ -2464,53 +2616,259 @@ class EditalAnalyzer:
         """
         Specialized method for extracting large amounts of tabular data from procurement documents.
         
-        This method is specifically designed for documents with extensive item tables (15+ items)
-        and uses a multi-stage approach to handle large datasets efficiently.
+        Enhanced to support native Excel extraction and improved PDF table detection.
+        Uses native parsing for XLSX files to achieve perfect fidelity without Gemini costs.
         """
         logger.info(f"🔢 Starting specialized tabular data extraction for: {os.path.basename(file_path)}")
         
         try:
-            # Stage 1: Extract raw text
-            text = await self._extract_text(file_path)
-            if not text:
-                return {"success": False, "error": "No text extracted"}
+            file_ext = os.path.splitext(file_path.lower())[1]
             
-            logger.info(f"📄 Extracted {len(text):,} characters from PDF")
+            # Native Excel extraction for perfect fidelity
+            if file_ext in ['.xlsx', '.xls'] and HAS_EXCEL:
+                logger.info("📊 Using native Excel extraction for perfect data fidelity")
+                return await self._extract_excel_native(file_path)
             
-            # Stage 2: Pre-process and identify table structure
-            table_data = self._identify_table_structure(text)
-            logger.info(f"📊 Identified {table_data['row_count']} potential table rows")
+            # Enhanced PDF extraction with table detection
+            elif file_ext == '.pdf':
+                return await self._extract_pdf_tabular_enhanced(file_path)
             
-            # Stage 3: Extract basic document info with simple prompt
-            basic_info = await self._extract_basic_info_tabular(text[:3000])  # First 3k chars
-            
-            # Stage 4: Extract items in batches to avoid token limits
-            items = await self._extract_items_in_batches(table_data['table_text'], table_data['row_count'])
-            
-            # Stage 5: Combine results
-            result = {
-                "success": True,
-                "file_path": file_path,
-                "extraction_method": "specialized_tabular",
-                "basic_info": basic_info,
-                "items": items,
-                "table_data": table_data,
-                "statistics": {
-                    "total_chars": len(text),
-                    "table_rows_identified": table_data['row_count'],
-                    "items_extracted": len(items),
-                    "extraction_efficiency": f"{len(items)}/{table_data['row_count']} = {len(items)/max(1,table_data['row_count'])*100:.1f}%"
-                }
-            }
-            
-            logger.info(f"✅ Tabular extraction completed: {len(items)} items from {table_data['row_count']} rows")
-            return result
+            else:
+                # Fallback to text-based extraction
+                return await self._extract_tabular_fallback(file_path)
             
         except Exception as e:
             logger.error(f"❌ Specialized tabular extraction failed: {e}")
             import traceback
             logger.error(traceback.format_exc())
             return {"success": False, "error": str(e)}
+    
+    async def _extract_excel_native(self, file_path: str) -> Dict[str, Any]:
+        """
+        Native Excel extraction without Gemini - saves tokens and provides perfect fidelity.
+        """
+        try:
+            import pandas as pd
+            import openpyxl
+            
+            logger.info("📈 Reading Excel file with native pandas/openpyxl")
+            
+            # Read all sheets
+            excel_file = pd.ExcelFile(file_path)
+            all_items = []
+            sheet_summaries = []
+            
+            for sheet_name in excel_file.sheet_names:
+                logger.info(f"Processing sheet: {sheet_name}")
+                
+                try:
+                    df = pd.read_excel(file_path, sheet_name=sheet_name)
+                    
+                    # Skip empty sheets
+                    if df.empty:
+                        continue
+                    
+                    # Try to identify table structure
+                    items_from_sheet = self._extract_items_from_dataframe(df, sheet_name)
+                    all_items.extend(items_from_sheet)
+                    
+                    sheet_summaries.append({
+                        'sheet_name': sheet_name,
+                        'rows': len(df),
+                        'columns': len(df.columns),
+                        'items_extracted': len(items_from_sheet)
+                    })
+                    
+                except Exception as e:
+                    logger.warning(f"Could not process sheet {sheet_name}: {e}")
+                    continue
+            
+            # Create result in standard format
+            result = {
+                "success": True,
+                "file_path": file_path,
+                "extraction_method": "native_excel",
+                "lotes": [
+                    {
+                        "lote_number": "1",
+                        "description": "Itens extraídos nativamente da planilha Excel",
+                        "total_value": None,
+                        "items": all_items
+                    }
+                ],
+                "processo_id": None,  # Extract from filename if possible
+                "city": None,
+                "organization": None,
+                "object_description": "Planilha de orçamento/especificações",
+                "technical_specifications": {},
+                "financial_details": {
+                    "financial_source": "Planilha Excel nativa",
+                    "extraction_method": "Native pandas/openpyxl"
+                },
+                "statistics": {
+                    "total_sheets": len(sheet_summaries),
+                    "items_extracted": len(all_items),
+                    "extraction_efficiency": "100% (native)",
+                    "sheets_processed": sheet_summaries
+                }
+            }
+            
+            # Try to extract basic info from filename
+            filename = os.path.basename(file_path)
+            if any(word in filename.lower() for word in ['edital', 'licitacao', 'pregao']):
+                result["object_description"] = f"Licitação - {filename}"
+            
+            logger.info(f"✅ Native Excel extraction completed: {len(all_items)} items from {len(sheet_summaries)} sheets")
+            return result
+            
+        except Exception as e:
+            logger.error(f"Native Excel extraction failed: {e}")
+            # Fallback to text-based extraction
+            return await self._extract_tabular_fallback(file_path)
+    
+    def _extract_items_from_dataframe(self, df: 'pd.DataFrame', sheet_name: str) -> List[Dict]:
+        """
+        Extract items from a pandas DataFrame using intelligent column mapping.
+        """
+        items = []
+        
+        # Normalize column names for easier matching
+        df.columns = [str(col).strip().lower() for col in df.columns]
+        
+        # Define column mapping patterns
+        item_col = self._find_column(df.columns, ['item', 'número', 'numero', 'nº', 'n°', 'seq'])
+        desc_col = self._find_column(df.columns, ['descrição', 'descricao', 'produto', 'material', 'objeto', 'especificação'])
+        qty_col = self._find_column(df.columns, ['quantidade', 'qtd', 'qtde', 'quant'])
+        unit_col = self._find_column(df.columns, ['unidade', 'un', 'und', 'unit'])
+        value_col = self._find_column(df.columns, ['valor', 'preço', 'preco', 'unitário', 'unitario'])
+        spec_col = self._find_column(df.columns, ['especificação', 'especificacao', 'observação', 'obs', 'marca'])
+        
+        logger.info(f"Column mapping - Item: {item_col}, Desc: {desc_col}, Qty: {qty_col}, Unit: {unit_col}")
+        
+        # Extract items row by row
+        for idx, row in df.iterrows():
+            # Skip header rows that might have been included
+            if idx == 0 and any(str(row[col]).lower() in ['item', 'descrição', 'quantidade'] 
+                               for col in df.columns if col in row):
+                continue
+            
+            # Check if this row has meaningful data
+            if desc_col and pd.isna(row[desc_col]):
+                continue
+            
+            item = {
+                "item_number": str(row[item_col]) if item_col and not pd.isna(row[item_col]) else str(idx + 1),
+                "description": str(row[desc_col]) if desc_col and not pd.isna(row[desc_col]) else f"Item da planilha {sheet_name}",
+                "quantity": str(row[qty_col]) if qty_col and not pd.isna(row[qty_col]) else None,
+                "unit": str(row[unit_col]) if unit_col and not pd.isna(row[unit_col]) else None,
+                "estimated_value": str(row[value_col]) if value_col and not pd.isna(row[value_col]) else None,
+                "specifications": str(row[spec_col]) if spec_col and not pd.isna(row[spec_col]) else None
+            }
+            
+            # Only add items with meaningful description
+            if len(item["description"]) > 3 and item["description"] not in ['nan', 'None']:
+                items.append(item)
+        
+        return items
+    
+    def _find_column(self, columns: List[str], patterns: List[str]) -> str:
+        """Find the best matching column for given patterns."""
+        for pattern in patterns:
+            for col in columns:
+                if pattern in col:
+                    return col
+        return None
+    
+    async def _extract_pdf_tabular_enhanced(self, file_path: str) -> Dict[str, Any]:
+        """
+        Enhanced PDF tabular extraction with better table detection.
+        """
+        try:
+            # Try using camelot for table extraction if available
+            try:
+                import camelot
+                logger.info("🐪 Using camelot for enhanced PDF table extraction")
+                
+                tables = camelot.read_pdf(file_path, pages='all', flavor='lattice')
+                if len(tables) == 0:
+                    # Fallback to stream if lattice fails
+                    tables = camelot.read_pdf(file_path, pages='all', flavor='stream')
+                
+                all_items = []
+                for i, table in enumerate(tables):
+                    df = table.df
+                    if not df.empty:
+                        items = self._extract_items_from_dataframe(df, f"Table_{i+1}")
+                        all_items.extend(items)
+                
+                if all_items:
+                    result = {
+                        "success": True,
+                        "file_path": file_path,
+                        "extraction_method": "camelot_tabular",
+                        "lotes": [
+                            {
+                                "lote_number": "1",
+                                "description": "Itens extraídos com camelot",
+                                "total_value": None,
+                                "items": all_items
+                            }
+                        ]
+                    }
+                    logger.info(f"✅ Camelot extraction: {len(all_items)} items from {len(tables)} tables")
+                    return result
+                    
+            except ImportError:
+                logger.info("Camelot not available, using fallback method")
+            except Exception as e:
+                logger.warning(f"Camelot extraction failed: {e}")
+            
+            # Fallback to original method
+            return await self._extract_tabular_fallback(file_path)
+            
+        except Exception as e:
+            logger.error(f"Enhanced PDF extraction failed: {e}")
+            return await self._extract_tabular_fallback(file_path)
+    
+    async def _extract_tabular_fallback(self, file_path: str) -> Dict[str, Any]:
+        """
+        Fallback tabular extraction using the original text-based method.
+        """
+        # Stage 1: Extract raw text
+        text = await self._extract_text(file_path)
+        if not text:
+            return {"success": False, "error": "No text extracted"}
+        
+        logger.info(f"📄 Extracted {len(text):,} characters from file")
+        
+        # Stage 2: Pre-process and identify table structure
+        table_data = self._identify_table_structure(text)
+        logger.info(f"📊 Identified {table_data['row_count']} potential table rows")
+        
+        # Stage 3: Extract basic document info with simple prompt
+        basic_info = await self._extract_basic_info_tabular(text[:3000])  # First 3k chars
+        
+        # Stage 4: Extract items in batches to avoid token limits
+        items = await self._extract_items_in_batches(table_data['table_text'], table_data['row_count'])
+        
+        # Stage 5: Combine results
+        result = {
+            "success": True,
+            "file_path": file_path,
+            "extraction_method": "text_based_tabular",
+            "basic_info": basic_info,
+            "items": items,
+            "table_data": table_data,
+            "statistics": {
+                "total_chars": len(text),
+                "table_rows_identified": table_data['row_count'],
+                "items_extracted": len(items),
+                "extraction_efficiency": f"{len(items)}/{table_data['row_count']} = {len(items)/max(1,table_data['row_count'])*100:.1f}%"
+            }
+        }
+        
+        logger.info(f"✅ Fallback tabular extraction completed: {len(items)} items from {table_data['row_count']} rows")
+        return result
 
     def _identify_table_structure(self, text: str) -> Dict[str, Any]:
         """Identify and extract table structure from text"""

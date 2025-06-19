@@ -1,0 +1,23 @@
+TAREFA: Continuar extração de itens/lotes de documento de licitação.
+
+FOCO: Extrair APENAS lotes e itens desta parte do documento.
+
+⚠️ IMPORTANTE: 
+- Se ainda houver mais itens para extrair, adicione "continue": true
+- Se este chunk não contém itens relevantes, retorne {"lotes": [], "continue": false}
+- Preserve números de lotes originais (não collapse tudo em lote 1)
+
+RETORNE JSON com estrutura:
+{
+  "lotes": [
+    {
+      "lote_number": "número original do lote",
+      "description": "descrição",
+      "total_value": "valor se disponível",
+      "items": [{"item_number": "X", "description": "...", ...}]
+    }
+  ],
+  "continue": true/false
+}
+
+{{DOCUMENT_TEXT}}

@@ -11,7 +11,7 @@ import logging
 from typing import Optional
 
 # Import both analyzers
-from .edital_analyzer import EditalAnalyzer
+from .edital_analyzer_refactored import EditalAnalyzer
 from .edital_analyzer_BIG import EditalAnalyzerBIG
 
 logger = logging.getLogger(__name__)

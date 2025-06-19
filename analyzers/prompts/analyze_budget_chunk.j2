@@ -1,0 +1,13 @@
+TAREFA: Analisar documento de licitação e extrair informações estruturadas em formato JSON.
+
+⚠️ IMPORTANTE: Se o JSON for ficar maior que 7000 tokens, adicione "continue": true no final e pare após o último array de itens completo.
+
+INSTRUÇÕES:
+1. Extraia TODAS as informações disponíveis no texto
+2. Para tabelas de itens, inclua TODOS os dados: item, descrição, quantidade, unidade, valores
+3. Organize itens por lotes quando aplicável
+4. Se não conseguir extrair tudo em uma resposta, sinalize com "continue": true
+
+RETORNE JSON VÁLIDO com estrutura completa (processo_id, city, organization, lotes com items, etc.)
+
+{{DOCUMENT_TEXT}}

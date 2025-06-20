@@ -29,7 +29,7 @@ def _get_headers(token):
         "Notion-Version": NOTION_VERSION,
     }
 
-def parse_markdown_fields(markdown_content: str) -> Dict[str, str]:
+def parse_markdown_fields(markdown_content: str, zip_filename: Optional[str] = None) -> Dict[str, str]:
     """
     Parse the analysis markdown to extract key information for Notion fields.
     
@@ -42,6 +42,7 @@ def parse_markdown_fields(markdown_content: str) -> Dict[str, str]:
     
     Args:
         markdown_content: Full markdown content from analyzer
+        zip_filename: Optional ZIP filename to extract process ID as fallback
         
     Returns:
         Dictionary with extracted fields
@@ -55,14 +56,73 @@ def parse_markdown_fields(markdown_content: str) -> Dict[str, str]:
         r'Processo número (.+?)(?:\s|$)',
         r'CPLI[:\s]+(.+?)(?:\s|$)',
         r'PE[:\s-]*(\d+/\d+)',
-        r'LS[:\s-]*(\d+/\d+)'
+        r'LS[:\s-]*(\d+/\d+)',
+        r'LICITAÇÃO\s+(?:SANEAGO|SANEPAR|COPASA|CAGECE|CESAN|COMPESA)\s+Nº\s*(\d+[\w\-/]*\d+)',
+        r'(\d{4,5}[/-]\d{4})',  # Pattern like 17170-2022 or 17170/2022
     ]
     
+    processo_found = False
+    extracted_processo = None
     for pattern in processo_patterns:
         match = re.search(pattern, markdown_content, re.IGNORECASE)
         if match:
-            data['Processo'] = match.group(1).strip()
-            break
+            processo = match.group(1).strip()
+            # Skip if it's a template placeholder
+            if not ("_" in processo or "Não especificado" in processo):
+                data['Processo'] = processo
+                extracted_processo = processo
+                processo_found = True
+                break
+    
+    # Smart fallback: Use filename if content process doesn't match expected ZIP pattern
+    if zip_filename:
+        # Extract expected process ID from ZIP filename
+        expected_processo = None
+        filename_patterns = [
+            r'([A-Z]+)_(\d{4,5}[/-]\d{4})',  # SANEAGO_17170-2022
+            r'([A-Z]+)_.*?(\d{4,5}[/-]\d{4})',  # Any format with process in middle
+            r'([A-Z]+)_.*?_(\d{10,})\.zip',  # COPASA_ANEXOS_ONLY_CONJUNTOS_MOTOBOMBAS_0520250090.zip (10+ digits)
+            r'([A-Z]+)_.*?PE[_-]?(\d+)[_-].*\.zip',  # SANEPAR_*_PE_1322_* format
+            r'([A-Z]+)_.*?(\d{3,4})\.zip',  # Generic 3-4 digit process numbers
+        ]
+        
+        for pattern in filename_patterns:
+            match = re.search(pattern, zip_filename, re.IGNORECASE)
+            if match and len(match.groups()) >= 2:
+                company = match.group(1)
+                expected_processo = match.group(2)
+                break
+        
+        # Use fallback if: 1) No process found, or 2) Found process doesn't match filename expectation
+        if expected_processo:
+            if not processo_found:
+                data['Processo'] = expected_processo
+                print(f"🔄 Fallback: No process found in content, using '{expected_processo}' from filename '{zip_filename}'")
+            elif extracted_processo and expected_processo != extracted_processo:
+                # Always prefer the filename-based process for primary identification
+                data['Processo'] = expected_processo
+                print(f"🔄 Smart Fallback: Content had '{extracted_processo}', but using primary process '{expected_processo}' from filename '{zip_filename}'")
+    
+    # Legacy fallback for cases where no pattern match above
+    elif not processo_found and zip_filename:
+        filename_patterns = [
+            r'([A-Z]+)_(\d{4,5}[/-]\d{4})',  # SANEAGO_17170-2022
+            r'([A-Z]+)_.*?(\d{4,5}[/-]\d{4})',  # Any format with process in middle
+            r'([A-Z]+)_.*?_(\d{10,})\.zip',  # COPASA_ANEXOS_ONLY_CONJUNTOS_MOTOBOMBAS_0520250090.zip (10+ digits)
+            r'([A-Z]+)_.*?PE[_-]?(\d+)[_-].*\.zip',  # SANEPAR_*_PE_1322_* format
+            r'([A-Z]+)_.*?(\d{3,4})\.zip',  # Generic 3-4 digit process numbers
+        ]
+        
+        for pattern in filename_patterns:
+            match = re.search(pattern, zip_filename, re.IGNORECASE)
+            if match:
+                if len(match.groups()) >= 2:
+                    # Extract process ID from filename
+                    company = match.group(1)
+                    process_id = match.group(2)
+                    data['Processo'] = process_id
+                    print(f"🔄 Fallback: Extracted process '{process_id}' from filename '{zip_filename}'")
+                    break
     
     # Extract organization
     org_patterns = [
@@ -336,7 +396,21 @@ def create_notion_entry(
             markdown_content = f.read()
         
         # Step 2: Parse key fields from markdown
-        fields = parse_markdown_fields(markdown_content)
+        # Extract ZIP filename from the markdown file path for fallback process ID extraction
+        from pathlib import Path
+        md_filename = Path(md_path).name
+        # Try to extract original ZIP name from markdown filename patterns
+        zip_filename = None
+        if "_detailed.md" in md_filename:
+            # Extract base name from detailed markdown file
+            # e.g., "Saneago_17170-2022_20250620_162703_detailed.md" -> "Saneago_17170-2022"
+            base_name = md_filename.replace("_detailed.md", "").split("_20")[0]
+            zip_filename = f"{base_name}.zip"
+        elif "_analysis.md" in md_filename:
+            base_name = md_filename.replace("_analysis.md", "").split("_20")[0]
+            zip_filename = f"{base_name}.zip"
+        
+        fields = parse_markdown_fields(markdown_content, zip_filename)
         
         # Step 3: Generate Resumo AI summary
         resumo_ai = generate_resumo_ai(markdown_content, use_ai=True)
@@ -579,11 +653,21 @@ def extract_markdown_data(markdown_path: str) -> dict:
     """Legacy function for backward compatibility. Use parse_markdown_fields() instead."""
     with open(markdown_path, 'r', encoding='utf-8') as f:
         content = f.read()
-    return parse_markdown_fields(content)
+    # Extract ZIP filename for fallback
+    from pathlib import Path
+    md_filename = Path(markdown_path).name
+    zip_filename = None
+    if "_detailed.md" in md_filename:
+        base_name = md_filename.replace("_detailed.md", "").split("_20")[0]
+        zip_filename = f"{base_name}.zip"
+    elif "_analysis.md" in md_filename:
+        base_name = md_filename.replace("_analysis.md", "").split("_20")[0]
+        zip_filename = f"{base_name}.zip"
+    return parse_markdown_fields(content, zip_filename)
 
 def extract_data_with_ai(markdown_content: str, project_id: str = "editalgcp") -> dict:
     """Legacy function for backward compatibility."""
-    fields = parse_markdown_fields(markdown_content)
+    fields = parse_markdown_fields(markdown_content, None)  # No filename available for this function
     resumo = generate_resumo_ai(markdown_content, use_ai=True, project_id=project_id)
     
     return {

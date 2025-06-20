@@ -13,6 +13,7 @@ from typing import Optional
 # Import both analyzers
 from .edital_analyzer_refactored import EditalAnalyzer
 # from .edital_analyzer_BIG import EditalAnalyzerBIG  # Temporarily commented out for testing
+from .edital_analyzer_simple import EditalAnalyzer as SimpleAnalyzer
 
 logger = logging.getLogger(__name__)
 
@@ -164,4 +165,4 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
     raise Exception(f"No markdown analysis file found for {zip_path}. Analysis result: {result}")
 
 # Export the main function for import
-__all__ = ["analyze_zip"]
+__all__ = ["analyze_zip", "SimpleAnalyzer"]

@@ -182,6 +182,78 @@ class DocumentAnalyzer:
         
         return admin_ratio > self.config["admin_doc_threshold"]
 
+    def _has_meaningful_items(self, lotes: List[Dict[str, Any]]) -> bool:
+        """Check if lotes contain meaningful procurement items rather than form templates."""
+        if not lotes:
+            return False
+        
+        meaningful_count = 0
+        total_items = 0
+        
+        for lote in lotes:
+            items = lote.get("items", [])
+            for item in items:
+                total_items += 1
+                description = item.get("description", "")
+                
+                if self._is_meaningful_procurement_item(description):
+                    meaningful_count += 1
+        
+        if total_items == 0:
+            return False
+        
+        # Require at least 30% of items to be meaningful
+        meaningful_ratio = meaningful_count / total_items
+        logger.info(f"Meaningful items ratio: {meaningful_ratio:.2f} ({meaningful_count}/{total_items})")
+        return meaningful_ratio >= 0.3
+
+    def _is_meaningful_procurement_item(self, description: str) -> bool:
+        """Check if an item description represents actual procurement content."""
+        if not description:
+            return False
+        
+        desc_lower = str(description).lower().strip()
+        
+        # Form template indicators (same as in extractor)
+        template_indicators = {
+            'bloco de rascunho', 'caneta esferográfica', 'lápis preto', 'borracha branca',
+            'apontador', 'clips para papel', 'grampeador', 'tesoura escolar', 'cola branca',
+            'régua', 'envelope', 'papel ofício', 'detergente neutro', 'água sanitária',
+            'desinfetante', 'sabão em pó', 'esponja de aço', 'pano de chão', 'saco de lixo',
+            'vassoura', 'rodo', 'pá de lixo', 'análise', 'acessórios', 'dados o solicitante',
+            'listar os componentes', 'descrição do lote'
+        }
+        
+        # Check if description is a template indicator
+        if desc_lower in template_indicators:
+            return False
+        
+        # Check for placeholder patterns
+        placeholder_patterns = [
+            r'^[01234567890]+$',  # Just numbers
+            r'^item \d+$',        # "Item 1", "Item 2", etc.
+            r'^[a-z]{1,3}$',      # Single letters
+        ]
+        
+        for pattern in placeholder_patterns:
+            if re.match(pattern, desc_lower):
+                return False
+        
+        # Procurement content indicators
+        procurement_indicators = [
+            'conjunto', 'motobomba', 'bomba', 'equipamento', 'material', 'serviço',
+            'manutenção', 'instalação', 'fornecimento', 'aquisição', 'contratação',
+            'motor', 'elétrico', 'hidráulico', 'técnico', 'peça', 'componente'
+        ]
+        
+        # Check for procurement indicators
+        for indicator in procurement_indicators:
+            if indicator in desc_lower:
+                return True
+        
+        # If description is longer than 20 characters and doesn't match templates, likely meaningful
+        return len(desc_lower) > 20
+
     async def _analyze_administrative_document(self, file_path: str, text_preview: str) -> Dict[str, Any]:
         """Simplified analysis for administrative documents."""
         logger.info("Performing simplified analysis for administrative document")
@@ -226,7 +298,7 @@ class DocumentAnalyzer:
             # Check if extraction was successful
             if result and not result.get("error"):
                 lotes = result.get("lotes", [])
-                if lotes and any(lote.get("items") for lote in lotes):
+                if lotes and self._has_meaningful_items(lotes):
                     logger.info(f"Tabular extraction successful: {len(lotes)} lotes found")
                     return result
             

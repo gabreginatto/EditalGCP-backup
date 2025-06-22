@@ -14,6 +14,7 @@ import tempfile
 import zipfile
 import rarfile
 import shutil
+import unicodedata
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Union, Tuple
 import re
@@ -47,6 +48,113 @@ class DocumentExtractor:
     
     def __init__(self):
         self.supported_extensions = {'.pdf', '.docx', '.xlsx', '.xls', '.zip', '.rar'}
+        
+        # Form template indicators for filtering
+        self.form_template_indicators = {
+            'bloco de rascunho', 'caneta esferográfica', 'lápis preto', 'borracha branca',
+            'apontador', 'clips para papel', 'grampeador', 'tesoura escolar', 'cola branca',
+            'régua', 'envelope', 'papel ofício', 'detergente neutro', 'água sanitária',
+            'desinfetante', 'sabão em pó', 'esponja de aço', 'pano de chão', 'saco de lixo',
+            'vassoura', 'rodo', 'pá de lixo', 'materiais de expediente', 'materiais de limpeza',
+            'análise', 'acessórios', 'dados o solicitante', 'listar os componentes',
+            'item description', 'quantity', 'unit', 'value', 'descrição do lote',
+            'água mineral natural', 'álcool em gel', 'borracha branca', 'caneta azul',
+            'caneta hidrográfica', 'cesto de lixo', 'balde plástico', 'bateria 9v',
+            'bobina de papel higiênico', 'arquivo de aço', 'aquisição de materiais'
+        }
+    
+    def _clean_extracted_text(self, text: str) -> str:
+        """Clean and normalize extracted text from PDFs."""
+        if not text:
+            return ""
+        
+        try:
+            # Normalize Unicode characters (Brazilian Portuguese special chars)
+            text = unicodedata.normalize('NFC', text)
+            
+            # Remove null bytes and control characters
+            text = re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '', text)
+            
+            # Fix common PDF extraction issues
+            text = text.replace('\ufffd', '')  # Remove replacement characters
+            text = re.sub(r'\s+', ' ', text)   # Normalize whitespace
+            
+            # Remove garbled text patterns
+            text = re.sub(r'\(\d+\)', '', text)  # Remove (123) patterns  
+            text = re.sub(r'\(cid:\d+\)', '', text)  # Remove (cid:123) patterns
+            text = re.sub(r'[^\w\s\-.,;:()áéíóúâêîôûãõçÁÉÍÓÚÂÊÎÔÛÃÕÇ/&%$@#+°ª]', ' ', text)
+            
+            # Clean up multiple spaces
+            text = re.sub(r'\s+', ' ', text)
+            
+            return text.strip()
+            
+        except Exception as e:
+            logger.warning(f"Error cleaning text: {e}")
+            return text
+    
+    def _handle_encoding_errors(self, text: str) -> str:
+        """Handle encoding errors in extracted text."""
+        if not text:
+            return ""
+            
+        try:
+            # Attempt to encode/decode to catch issues
+            text.encode('utf-8').decode('utf-8')
+            return text
+        except UnicodeError:
+            logger.warning("Unicode encoding error detected, applying fallback")
+            # Fallback: remove problematic characters
+            return text.encode('utf-8', errors='ignore').decode('utf-8')
+    
+    def _is_form_template(self, table: List[List[str]]) -> bool:
+        """Detect if table is an empty form template."""
+        if not table or len(table) < 2:
+            return True
+        
+        # Check if table contains only form template indicators
+        all_text = ' '.join([' '.join(row) for row in table]).lower()
+        
+        # Count form template indicators
+        template_matches = sum(1 for indicator in self.form_template_indicators 
+                             if indicator in all_text)
+        
+        # Check if most content is form template
+        total_words = len(all_text.split())
+        if total_words < 10:  # Very short table
+            return True
+            
+        # If more than 30% of words are template indicators, consider it a form
+        template_ratio = template_matches / max(total_words / 10, 1)
+        return template_ratio > 0.3
+    
+    def _is_placeholder_content(self, text: str) -> bool:
+        """Identify placeholder text in table cells."""
+        if not text or pd.isna(text):
+            return True
+            
+        text_lower = str(text).lower().strip()
+        
+        # Common placeholder patterns
+        placeholder_patterns = [
+            r'^[01234567890]+$',  # Just numbers
+            r'^item \d+$',        # "Item 1", "Item 2", etc.
+            r'^[a-z]{1,3}$',      # Single letters like "a", "b", "01"
+            r'descrição',
+            r'quantidade',
+            r'unidade',
+            r'valor',
+            r'análise',
+            r'acessórios'
+        ]
+        
+        # Check if text matches placeholder patterns
+        for pattern in placeholder_patterns:
+            if re.match(pattern, text_lower):
+                return True
+        
+        # Check if text is in form template indicators
+        return text_lower in self.form_template_indicators
     
     def _extract_preview_text(self, file_path: str, max_chars: int = 3000) -> str:
         """Extract a quick preview of text for classification purposes."""
@@ -74,6 +182,8 @@ class DocumentExtractor:
                 text = ""
                 for page in pdf.pages[:2]:  # First 2 pages only
                     page_text = page.extract_text() or ""
+                    page_text = self._clean_extracted_text(page_text)
+                    page_text = self._handle_encoding_errors(page_text)
                     text += page_text + "\n"
                     if len(text) >= max_chars:
                         break
@@ -245,6 +355,8 @@ class DocumentExtractor:
                 for page in pdf.pages:
                     page_text = page.extract_text()
                     if page_text:
+                        page_text = self._clean_extracted_text(page_text)
+                        page_text = self._handle_encoding_errors(page_text)
                         text += page_text + "\n"
                 return text
         except Exception as e:
@@ -311,6 +423,8 @@ class DocumentExtractor:
                             break
                         page_text = page.extract_text()
                         if page_text:
+                            page_text = self._clean_extracted_text(page_text)
+                            page_text = self._handle_encoding_errors(page_text)
                             text += page_text + "\n"
                         if len(text) >= max_chars:
                             break
@@ -446,6 +560,11 @@ class DocumentExtractor:
             if pd.isna(desc_value) or str(desc_value).strip() == "":
                 continue
             
+            # Skip placeholder content
+            if self._is_placeholder_content(desc_value):
+                logger.debug(f"Skipping placeholder content: {desc_value}")
+                continue
+            
             item = {
                 "item_number": str(index + 1),
                 "description": str(row.get(desc_col, "")).strip(),
@@ -566,6 +685,10 @@ class DocumentExtractor:
                     
                     for table in tables:
                         if not table or len(table) < 2:  # Skip empty or single-row tables
+                            continue
+                        
+                        if self._is_form_template(table):  # Skip form templates
+                            logger.info(f"Skipping form template table on page {page_num+1}")
                             continue
                         
                         table_count += 1

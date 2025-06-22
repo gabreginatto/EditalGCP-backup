@@ -7,6 +7,18 @@ INSTRUÇÕES IMPORTANTES:
 4. Para valores monetários, mantenha o formato original (R$ X.XXX,XX)
 5. Para datas, use formato DD/MM/AAAA quando possível
 
+🎯 ATENÇÃO ESPECIAL - OBJETO DA LICITAÇÃO:
+- O "object_description" DEVE SER BASEADO NOS PRODUTOS DOS LOTES/ITENS, NÃO EM TEXTO ADMINISTRATIVO
+- PROCESSO OBRIGATÓRIO:
+  1. PRIMEIRO: Analise TODOS os lotes e itens para identificar os produtos principais
+  2. SEGUNDO: Use estes produtos para formar o objeto da licitação
+  3. TERCEIRO: Ignore completamente textos sobre procedimentos, normas, regulamentações
+- EXEMPLOS CORRETOS baseados em itens: "Registro de preços para aquisição de bomba submersível", "Aquisição de hidrômetros", "Contratação de serviços de manutenção"
+- NUNCA USE: "Padronizar", "orientar", "estabelecer critérios", "definir condições", "gerenciamento", "sistematizar", "regulamentar"
+- REGRA DE OURO: Se encontrar "BOMBA SUBMERSIVEL" ou "MOTOBOMBA" nos itens → objeto = "Registro de preços para aquisição de bomba submersível/motobomba"
+- Se encontrar "HIDRÔMETRO" nos itens → objeto = "Registro de preços para aquisição de hidrômetros"
+- Se encontrar "REAGENTES" nos itens → objeto = "Registro de preços para aquisição de reagentes"
+
 🎯 EXTRAÇÃO DE ITENS - ATENÇÃO ESPECIAL:
 - Extraia QUALQUER tipo de produto, material, serviço ou item sendo licitado
 - Inclua: químicos, reagentes, materiais biológicos, equipamentos, peças, materiais de construção, serviços, etc.
@@ -30,7 +42,7 @@ RETORNE UM JSON VÁLIDO com a seguinte estrutura:
   "processo_id": "string - número do processo/edital",
   "city": "string - cidade/município",
   "organization": "string - órgão/empresa responsável",
-  "object_description": "string - objeto da licitação",
+  "object_description": "string - OBJETO PRINCIPAL DA LICITAÇÃO baseado nos ITENS/LOTES encontrados (ex: 'Registro de preços para aquisição de conjunto motobomba', 'Aquisição de hidrômetros', 'Contratação de serviços de manutenção') - ANALISE OS ITENS DOS LOTES PARA DETERMINAR O OBJETO REAL, NÃO USE TEXTO SOBRE PROCEDIMENTOS",
   "opening_date": "string - data de abertura (DD/MM/AAAA)",
   "proposal_deadline": "string - prazo para propostas (DD/MM/AAAA)",
   "estimated_total_value": "string - valor total estimado (OBRIGATÓRIO: procure intensivamente por valores em R$ ou US$)",

@@ -193,6 +193,24 @@ def parse_markdown_fields(markdown_content: str, zip_filename: Optional[str] = N
             data['Data de Abertura'] = match.group(1).strip()
             break
     
+    # Extract estimated total value
+    valor_patterns = [
+        r'\*\*Valor Total Estimado:\*\* (R\$\s*[\d.,]+)',
+        r'Valor Total Estimado[:\s]+(R\$\s*[\d.,]+)',
+        r'Valor estimado[:\s]+(R\$\s*[\d.,]+)',
+        r'## INFORMAÇÕES FINANCEIRAS.*?\*\*Valor Total Estimado:\*\* (R\$\s*[\d.,]+)',
+        r'estimated_total_value["\s:]+(["\']R\$\s*[\d.,]+["\'])',
+    ]
+    
+    for pattern in valor_patterns:
+        match = re.search(pattern, markdown_content, re.IGNORECASE | re.MULTILINE | re.DOTALL)
+        if match:
+            valor = match.group(1).strip()
+            # Clean up the value format
+            valor = valor.replace('"', '').replace("'", '').strip()
+            data['Valor'] = valor
+            break
+    
     return data
 
 def generate_resumo_ai(markdown_content: str, use_ai: bool = True, project_id: str = "editalgcp") -> str:
@@ -449,6 +467,10 @@ def create_notion_entry(
         
         # Add analysis link
         additional_properties["Link Análise"] = {"url": md_link}
+        
+        # Add Valor da Licitação if available
+        if fields.get("Valor"):
+            additional_properties["Valor da Licitação"] = {"rich_text": [{"text": {"content": fields["Valor"]}}]}
         
         # Step 6: Create Notion page
         token = initialize_notion_client()

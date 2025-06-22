@@ -573,4 +573,65 @@ def main():
         traceback.print_exc()
 
 if __name__ == "__main__":
-    main()
+    # Check if running with command line arguments
+    if len(sys.argv) > 1:
+        # Direct execution mode for testing
+        # Test configuration for batch processing
+        test_configs = [
+            {
+                "company": "SANEPAR",
+                "zip_paths": [
+                    "/Users/gabrielreginatto/Desktop/Code/EditalGCP/handler_tests/sanepar/zip_files/SANEPAR_25_AQUIS_DE_SAIS_E_REAGENTES_1.zip",
+                    "/Users/gabrielreginatto/Desktop/Code/EditalGCP/handler_tests/sanepar/zip_files/SANEPAR_25_AQUIS_DE_SAIS_E_REAGENTES_2.zip"
+                ]
+            },
+            {
+                "company": "SANEAGO", 
+                "zip_paths": [
+                    "/Users/gabrielreginatto/Desktop/Code/EditalGCP/handler_tests/saneago/zip_files/Saneago_17170-2022.zip"
+                ]
+            }
+        ]
+        
+        # Multi-company batch test: Mix SANEPAR and SANEAGO files
+        # Note: This will test SANEPAR first, then we'll run SANEAGO separately
+        # since each test needs company-specific configuration
+        
+        # Test 1: SANEPAR batch (2 files)
+        company = "SANEPAR"
+        zip_paths = [
+            "/Users/gabrielreginatto/Desktop/Code/EditalGCP/handler_tests/sanepar/zip_files/SANEPAR_25_AQUIS_DE_SAIS_E_REAGENTES_1.zip",
+            "/Users/gabrielreginatto/Desktop/Code/EditalGCP/handler_tests/sanepar/zip_files/SANEPAR_25_AQUIS_DE_SAIS_E_REAGENTES_2.zip"
+        ]
+        
+        # Validate files exist
+        valid_paths = []
+        for zip_path in zip_paths:
+            if os.path.exists(zip_path):
+                valid_paths.append(zip_path)
+                print(f"✅ Found: {Path(zip_path).name}")
+            else:
+                print(f"❌ Not found: {zip_path}")
+        
+        if valid_paths:
+            # Validate company configuration
+            try:
+                config = validate_company_configuration(company)
+                print(f"✅ Company configuration validated!")
+                
+                # Create output directory
+                output_base_dir = f"pipeline_test_results_{company}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                Path(output_base_dir).mkdir(exist_ok=True)
+                
+                print(f"\n🚀 Starting batch test with {len(valid_paths)} files...")
+                
+                # Run the test
+                results = asyncio.run(test_multiple_zips(valid_paths, company, output_base_dir))
+                print_summary(results)
+                
+            except Exception as e:
+                print(f"❌ Test failed: {str(e)}")
+                import traceback
+                traceback.print_exc()
+    else:
+        main()

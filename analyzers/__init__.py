@@ -8,6 +8,7 @@ for integration with Flask webhook endpoints.
 import os
 import asyncio
 import logging
+from datetime import datetime
 from typing import Optional
 
 # Import both analyzers
@@ -93,8 +94,13 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
     # Initialize the analyzer (sets up Vertex AI client)
     await analyzer.initialize()
     
-    # Run analysis
-    result = await analyzer.analyze_file(zip_path)
+    # Create output directory for analysis results
+    zip_filename = os.path.basename(zip_path)
+    output_dir = f"analysis_results_{zip_filename}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Run analysis with output directory
+    result = await analyzer.analyze_file(zip_path, output_dir=output_dir)
     
     # Extract markdown path from result
     if isinstance(result, dict):
@@ -122,16 +128,18 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
                 import glob
                 md_files = glob.glob(os.path.join(analysis_dir, "*.md"))
                 if md_files:
-                    # Return the most recent one
+                    # Return the most recent one as absolute path
                     latest_file = max(md_files, key=os.path.getmtime)
-                    logger.info(f"Found latest markdown file: {latest_file}")
-                    return latest_file
+                    absolute_path = os.path.abspath(latest_file)
+                    logger.info(f"Found latest markdown file: {absolute_path}")
+                    return absolute_path
     elif isinstance(result, str):
         # If result is directly the markdown path
         return result
     
-    # Fallback: look for markdown files in common locations
+    # Fallback: look for markdown files in the output directory we just created
     search_locations = [
+        output_dir,                 # The output directory we just created
         os.path.dirname(zip_path),  # Same directory as ZIP
         "analysis_results",         # Default EditalAnalyzer output directory
         os.getcwd()                # Current working directory
@@ -156,10 +164,11 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
             import glob
             matches = glob.glob(os.path.join(search_dir, pattern))
             if matches:
-                # Return the most recent match
+                # Return the most recent match as absolute path
                 latest_file = max(matches, key=os.path.getmtime)
-                logger.info(f"Found markdown file at: {latest_file}")
-                return latest_file
+                absolute_path = os.path.abspath(latest_file)
+                logger.info(f"Found markdown file at: {absolute_path}")
+                return absolute_path
     
     # If no markdown file found, raise error
     raise Exception(f"No markdown analysis file found for {zip_path}. Analysis result: {result}")

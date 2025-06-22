@@ -279,6 +279,70 @@ def generate_resumo_ai(markdown_content: str, use_ai: bool = True, project_id: s
     # Fallback: Rule-based summary generation
     return generate_fallback_summary(markdown_content)
 
+def extract_core_object_title(resumo_ai: str) -> str:
+    """
+    Extract a concise 4-5 word title from the Resumo AI focusing on the actual products.
+    
+    Args:
+        resumo_ai: The full Resumo AI text
+        
+    Returns:
+        Concise 4-5 word title (e.g., "Bomba submersível centrífuga", "Hidrômetros velocimétricos")
+    """
+    if not resumo_ai:
+        return "Objeto não especificado"
+    
+    # Remove common administrative words
+    exclude_words = {
+        'licitação', 'para', 'registro', 'de', 'preços', 'aquisição', 'contratação', 
+        'fornecimento', 'serviços', 'com', 'em', 'da', 'do', 'das', 'dos', 'na', 'no',
+        'unidades', 'itens', 'peças', 'processo', 'edital', '-', 'e', 'ou', 'a', 'o'
+    }
+    
+    # Extract product-focused keywords using common patterns
+    product_patterns = [
+        # Specific equipment patterns
+        r'(?:conjunto\s+)?(?:moto)?bomba[s]?\s+(?:submersível|centrífuga|anfíbia)?',
+        r'hidrômetro[s]?\s+(?:velocimétrico[s]?)?',
+        r'reagente[s]?\s+(?:químico[s]?|diverse[s]?|laboratório)?',
+        r'equipamento[s]?\s+(?:elétrico[s]?|proteção|respiratório[s]?)?',
+        r'material[ais]?\s+(?:construção|elétrico[s]?|hidráulico[s]?)?',
+        r'tubos?\s+(?:pvc|ferro|aço|polietileno)?',
+        r'válvula[s]?\s+(?:gaveta|borboleta|redutora)?',
+        r'motores?\s+(?:elétrico[s]?|indução)?',
+        r'transformador[es]?',
+        r'cabo[s]?\s+(?:elétrico[s]?|alimentação)?',
+        r'filtro[s]?',
+        r'sensor[es]?',
+        r'medidor[es]?\s+(?:vazão)?'
+    ]
+    
+    # Look for product patterns first
+    for pattern in product_patterns:
+        matches = re.findall(pattern, resumo_ai, re.IGNORECASE)
+        if matches:
+            # Clean and return the first match
+            product = matches[0].strip()
+            # Capitalize first letter of each word
+            product = ' '.join(word.capitalize() for word in product.split())
+            return product
+    
+    # Fallback: Extract meaningful words and limit to 4-5 words
+    words = re.findall(r'\b\w+\b', resumo_ai.lower())
+    meaningful_words = []
+    
+    for word in words:
+        if (len(word) > 3 and 
+            word not in exclude_words and 
+            not word.isdigit() and
+            len(meaningful_words) < 5):
+            meaningful_words.append(word.capitalize())
+    
+    if meaningful_words:
+        return ' '.join(meaningful_words[:4])  # Limit to 4 words max
+    
+    return "Produtos diversos"
+
 def generate_fallback_summary(markdown_content: str) -> str:
     """
     Generate summary using rule-based approach when AI is not available.
@@ -433,6 +497,9 @@ def create_notion_entry(
         # Step 3: Generate Resumo AI summary
         resumo_ai = generate_resumo_ai(markdown_content, use_ai=True)
         
+        # Step 3.5: Extract concise object title from Resumo AI
+        object_title = extract_core_object_title(resumo_ai)
+        
         # Step 4: Determine company and database
         if not company_name:
             company_name = os.getenv("COMPANY_NAME")
@@ -479,7 +546,7 @@ def create_notion_entry(
         
         properties = {
             "Name": {"title": [{"text": {"content": page_title}}]},
-            "Título (Objeto)": {"rich_text": [{"text": {"content": fields.get("Objeto", "Título não especificado")}}]},
+            "Título (Objeto)": {"rich_text": [{"text": {"content": object_title}}]},
             "URL Fonte": {"url": source_url},
             "Status": {"rich_text": [{"text": {"content": "Novo"}}]},
             "Data Descoberta": {"date": {"start": datetime.utcnow().isoformat()[:10]}},  # Date only format

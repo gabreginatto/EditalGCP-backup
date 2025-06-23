@@ -992,13 +992,18 @@ def run_handler(
     
     try:
         # Call the internal async handler
+        # Detect if running in Docker and use headless mode
+        import os
+        is_docker = os.path.exists('/.dockerenv') or os.environ.get('CONTAINER') == 'docker'
+        headless_mode = is_docker or os.environ.get('HEADLESS', 'false').lower() == 'true'
+        
         processed_tenders = asyncio.run(
             handle_copasa_download_fixed(
                 company_id=company_id,
                 output_dir=output_dir,
                 keywords=keywords,
                 timeout=DEFAULT_TIMEOUT,
-                headless=False  # Can be made configurable
+                headless=headless_mode
             )
         )
         
@@ -1054,13 +1059,19 @@ if __name__ == "__main__":
         print(f"🔧 FIXED: Running with keywords: {args.keywords}")
         print(f"🔧 FIXED: Processing HO URL only")
 
+        # Detect if running in Docker and use headless mode
+        import os
+        is_docker = os.path.exists('/.dockerenv') or os.environ.get('CONTAINER') == 'docker'
+        headless_mode = is_docker or os.environ.get('HEADLESS', 'false').lower() == 'true'
+        print(f"🔧 FIXED: Running in headless mode: {headless_mode}")
+
         result = asyncio.run(
             handle_copasa_download_fixed(
                 company_id=args.company_id,
                 output_dir=args.output_dir,
                 keywords=args.keywords,
                 timeout=DEFAULT_TIMEOUT,
-                headless=False
+                headless=headless_mode
             )
         )
         

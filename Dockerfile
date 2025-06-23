@@ -58,4 +58,4 @@ RUN playwright install --with-deps
 EXPOSE 8080
 
 # Launch the Flask app via Gunicorn
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "main:app", "--timeout", "900"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "app.main:app", "--timeout", "900"]

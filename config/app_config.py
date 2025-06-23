@@ -28,11 +28,18 @@ def get_company_config(company_id: str) -> dict | None:
         logger.warning(f"Unsupported company_id: {company_id}. Supported: {SUPPORTED_COMPANIES}")
         return None
     
+    # Company-specific keywords
+    keywords_map = {
+        "COPASA": ["medidor", "hidrômetro", "polímero", "polietileno", "PEAD", "PAM"],
+        # Default keywords for other companies
+        "DEFAULT": ["edital", "licitacao"]
+    }
+    
     # Load configuration from environment variables
     config = {
         "notion_database_id": os.getenv(f"{company_id}_NOTION_DB_ID"),
         "gdrive_folder_id": os.getenv(f"{company_id}_GDRIVE_FOLDER_ID"),
-        "handler_keywords": ["edital", "licitacao"]  # Default keywords for all companies
+        "handler_keywords": keywords_map.get(company_id, keywords_map["DEFAULT"])
     }
     
     # Validate required fields

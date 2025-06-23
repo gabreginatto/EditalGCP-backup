@@ -4,25 +4,34 @@
 
 **Processo:** 0060500291.001353/2024-75
 
-**Município:** Recife
+**Município:** Não especificado
 
-**Órgão:** COMPESA
+**Órgão:** COMPESA - Companhia Pernambucana de Saneamento
 
-**Objeto:** Padronizar e orientar sobre critérios e uso de índices de reajuste a serem aplicados nos contratos mantidos pela Compesa com seus fornecedores.
+**Objeto:** Definição de grupos de produtos para qualificação, inspeção durante a fabricação e recebimento, incluindo bombas, hidrômetros, produtos químicos, tubos, válvulas e outros materiais.
 
 ## CRONOGRAMA
+
+**Data de Abertura:** 02/07/2025
+
+**Prazo para Propostas:** 02/07/2025
 
 ## INFORMAÇÕES FINANCEIRAS
 
 **Valor Total Estimado:** R$ 3.299.475,00
 
+**Total Amounts:** ['R$ 3.299.475,00']
+
+**Currency:** R$
+
+**Financial Source:** ANEXO XII PLANILHA DE ESTIMATIVA DE CUSTO
+
 ## LOTES E ITENS
 
-**Total de Lotes:** 24
-**Total de Itens:** 78
+**Total de Lotes:** 15
+**Total de Itens:** 37
 
 ### Lote 1
-**Descrição:** Conjunto motobomba
 **Valor:** 0
 **Itens (1):**
 
@@ -31,6 +40,7 @@
 | 1 | 5502010488 CONJUNTO MOTOBOMBA DE EIXO VERTICAL PROLONGADO 61,5mca 1800m3/h 1160rpm 600CV 440V MOTOR | 3 | UND | 0 |
 
 ### Lote 01
+**Valor:** R$ 3.299.475,00
 
 ### Lote P1_T1
 **Descrição:** Tabela 1 da página 1
@@ -48,220 +58,235 @@
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 1 | 5502010488 CONJUNTO MOTOBOMBA DE EIXO VERTICAL PROLONGADO 61,5mca 1800m3/h 1160rpm 600CV 440V MOTOR | 3 | und | R$ 1.099.825,00 |
-
-### Lote P2_T2
-**Descrição:** Tabela 2 da página 2
-**Itens (7):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 01 | None | None | None |
-| 2 | 02 | None | None | None |
-| 3 | 03 | None | None | None |
-| 4 | 04 | None | None | None |
-| 5 | 05 | None | None | None |
-| 6 | 06 | None | None | None |
-| 7 | 07 | None | None | None |
-
-### Lote P2_T5
-**Descrição:** Tabela 5 da página 2
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 3 | 3.2. Descrição Longa | None | None | None |
+| 1 | CONJUNTO MOTOBOMBA DE EIXO VERTICAL PROLONGADO 61,5mca 1800m3/h 5502010488 1160rpm 600CV 440V MOTOR | 3 | und | R$ 1.099.825,00 |
 
 ### Lote 3
 **Valor:** 0
 
-### Lote P3_T4
-**Descrição:** Tabela 4 da página 3
-**Itens (10):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 01 | None | None | None |
-| 2 | 02 | None | None | None |
-| 3 | 03 | None | None | None |
-| 4 | 04 | None | None | None |
-| 5 | 05 | None | None | None |
-| 6 | 06 | None | None | None |
-| 7 | 07 | None | None | None |
-| 8 | 08 | None | None | None |
-| 9 | 09 | None | None | None |
-| 10 | 10 | None | None | None |
-
 ### Lote 4
 **Valor:** 0
-
-### Lote P4_T5
-**Descrição:** Tabela 5 da página 4
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Planta Industrial | None | None | None |
 
 ### Lote 5
 **Valor:** 0
 
-### Lote P5_T7
-**Descrição:** Tabela 7 da página 5
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Instalações do Distribuidor ou Revenda | None | None | None |
-
-### Lote P5_T13
-**Descrição:** Tabela 13 da página 5
-**Itens (25):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | as dimensões básicas externas e massas aproximadas dos principais componentes, emitido pelo | None | None | None |
-| 2 | FABRICANTE; | None | None | None |
-| 3 | 8.2.3. Termo de Assistência no Estado de Pernambuco: O PROPONENTE deverá apresentar | None | None | None |
-| 4 | documento emitido pelo FABRICANTE, indicando o nome, endereço, telefone e e-mail para | None | None | None |
-| 5 | contato das assistências técnicas autorizadas situadas no estado de Pernambuco; | None | None | None |
-| 6 | 8.2.4. Atestado de capacidade produtiva: O PROPONENTE deverá enviar documento em que o | None | None | None |
-| 7 | FABRICANTE ateste a sua capacidade produtiva mensal para o(s) produto(s) que solicita | None | None | None |
-| 8 | qualificação. Tal documento poderá ser utilizado para fins de comprovação da capacidade | None | None | None |
-| 9 | produtiva do FABRICANTE durante diligência; | None | None | None |
-| 10 | 8.2.5. Termo de Exames, Ensaios e Testes do Controle de Qualidade ou Plano de Inspeção e Teste | None | None | None |
-| 11 | (PIT): O FORNECEDOR deverá enviar documento emitido pelo FABRICANTE apresentando a | None | None | None |
-| 12 | relação dos ensaios e testes realizados nas etapas de: recebimento da matéria prima, durante a | None | None | None |
-| 13 | fabricação e no produto acabado, indicando para cada ensaio e/ou teste a norma aplicada; | None | None | None |
-| 14 | 8.2.6. Laboratório de Controle de Qualidade: O PROPONENTE deverá enviar documento emitido pelo | None | None | None |
-| 15 | FABRICANTE informando se este possui nas suas instalações laboratório de qualidade/testes | None | None | None |
-| 16 | ou se o mesmo é terceirizado. Nesse último caso, deverá ser indicado o nome, endereço e CNPJ | None | None | None |
-| 17 | do(s) laboratório(s) informando quais ensaios são realizados; | None | None | None |
-| 18 | 8.2.7. Plano de pintura interna e externa: O PROPONENTE deverá apresentar esquema de pintura | None | None | None |
-| 19 | proposto com as informações de tinta, número de demãos, preparação de superfície, espessura | None | None | None |
-| 20 | da tinta, ensaios de verificação, ficha técnica das tintas, entre outros, emitida pelo FABRICANTE | None | None | None |
-| 21 | 8.2.8. Diligência: O acesso aos colaboradores da COMPESA as instalações do Fabricante para cada | None | None | None |
-| 22 | item ofertado para verificação das condições de fabricação, testes e ensaios e adequação as | None | None | None |
-| 23 | normas técnicas, mediante prévia programação, para complemento da etapa de qualificação | None | None | None |
-| 24 | técnica. | None | None | None |
-| 27 | 8.2.9. Amostras: Amostra(s) do(s) item (ns) ofertado(s) (aplicável apenas a motores abaixo de 20cv). | None | None | None |
-
 ### Lote 6
 **Valor:** 0
-
-### Lote P6_T16
-**Descrição:** Tabela 16 da página 6
-**Itens (10):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | referência | None | None | None |
-| 2 | 10.2. Os motores e devem ter garantia mínima de 02 (dois) anosa a partir da emissão da nota fiscal; | None | None | None |
-| 3 | 10.3. O sistema de garantia e controle de qualidade do fornecedor deve ser devidamente documentado e | None | None | None |
-| 4 | apresentado na proposta, de forma a permitir total rastreabilidade das inspeções, ensaios intermediá | None | None | None |
-| 5 | e finais; | None | None | None |
-| 6 | 10.4. O motor elétrico deve ser certificado pelo INMETRO ou organismo internacional reconhecido, em | None | None | None |
-| 7 | conformidade com a NBR17094. | None | None | None |
-| 8 | 10.5. O Fornecedor deve possuir Assistência Técnica, permanente ou por meio de seus representantes, | None | None | None |
-| 9 | Estado de Pernambuco, com oficina própria para atender a reparos ou orientar sobre aplicações de seu | None | None | None |
-| 10 | equipamentos; | None | None | None |
-
-### Lote P6_T2
-**Descrição:** Tabela 2 da página 6
-**Itens (2):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | enviar documento(s) emitido(s) pelo FABRICANTE que conste todas as especificações | None | None | None |
-| 2 | técnicas solicitadas nesta NTC para fins de comparação e análise; | None | None | None |
 
 ### Lote 7
 **Valor:** 0
 
-### Lote P7_T2
-**Descrição:** Tabela 2 da página 7
-**Itens (4):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 5 | Análise | None | None | None |
-| 7 | Acessórios | None | None | None |
-| 8 | (Listar os componentes que seguiram juntamente com o produto) | None | None | None |
-| 11 | Dados o Solicitante | None | None | None |
-
-### Lote P7_T19
-**Descrição:** Tabela 19 da página 7
-**Itens (2):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 9.3; | None | None | None |
-| 2 | 12.2. Caracteriza-se pela comprovação do atendimento ao especificado; | None | None | None |
-
 ### Lote 8
 **Valor:** 0
 
-### Lote P8_T3
-**Descrição:** Tabela 3 da página 8
-**Itens (4):**
+### Lote A
+**Descrição:** Produtos sujeitos à qualificação de produto e inspeção no fornecedor
+**Itens (22):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 5 | Análise | None | None | None |
-| 7 | Acessórios | None | None | None |
-| 8 | (Listar os componentes que seguiram juntamente com o produto) | None | None | None |
-| 11 | Dados o Solicitante | None | None | None |
+| 01 | Bomba Centrífuga | None | None | None |
+| 02 | Bomba Centrífuga Re-autoescorvante | None | None | None |
+| 03 | Caixa para Hidrômetro | None | None | None |
+| 04 | Conexões de Ferro Fundido | None | None | None |
+| 05 | Geradores | None | None | None |
+| 06 | Medidor de Vazão | None | None | None |
+| 07 | Motobomba Centrífuga submersa | None | None | None |
+| 08 | Motobomba Centrífuga Submersível | None | None | None |
+| 09 | Motor Elétrico | None | None | None |
+| 10 | Painel (Quadro) Elétrico | None | None | None |
+| 11 | Tampão de Ferro Fundido | None | None | None |
+| 12 | Transformador | None | None | None |
+| 13 | Tubo de Aço Carbono | None | None | None |
+| 14 | Tubo PEAD, Tubos PP e Tubos PVC-U (todas as aplicações) | None | None | None |
+| 15 | Tubos de Ferro Fundido | None | None | None |
+| 16 | Válvula Borboleta | None | None | None |
+| 17 | Válvula de Dispersão | None | None | None |
+| 18 | Válvula Gaveta | None | None | None |
+| 19 | Válvula Redutora de Pressão | None | None | None |
+| 20 | Veículos Especiais | None | None | None |
+| 21 | Ventosa de Tríplice Função | None | None | None |
+| 22 | Ventosa Simples de Alta Performance | None | None | None |
 
-### Lote P9_T12
-**Descrição:** Tabela 12 da página 9
-**Itens (5):**
+### Lote B
+**Descrição:** Produto sujeito à qualificação de produto e inspeção no recebimento
+**Itens (10):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 1 | Materiais de pequeno porte | None | None | None |
-| 2 | Materiais metálicos | None | None | None |
-| 3 | Materiais poliméricos | None | None | None |
-| 4 | Materiais compósitos | None | None | None |
-| 5 | Equipamentos | None | None | None |
+| 01 | Hidrômetro | None | None | None |
+| 02 | Produtos Químicos | None | None | None |
+| 03 | Rolamentos | None | None | None |
+| 04 | Gaxetas | None | None | None |
+| 05 | Vedadores e Vedantes | None | None | None |
+| 06 | Pré-moldados de contrato | None | None | None |
+| 07 | Tubos e conexões de PVC | None | None | None |
+| 08 | Conexões de PP | None | None | None |
+| 09 | Atuadores Elétricos | None | None | None |
+| 10 | Dataloggers e Controladores Eletrônicos | None | None | None |
 
-### Lote P29_T1
-**Descrição:** Tabela 1 da página 29
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Descrição do lote | None | R$ | R$ |
+### Lote C
+**Descrição:** Produto sujeito a inspeção no recebimento, não sujeito a qualificação. São todos os produtos não enquadrados no GRUPO A e B.
 
 ### Lote None
+**Descrição:** Fornecimento especificado na Ordem de Compra
 **Itens (1):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| None | Especificação | Quantidade | Unidade | Valor Unitário (R$) |
+| None | Especificação do item (ver Ordem de Compra) | Quantidade (ver Ordem de Compra) | Unidade (ver Ordem de Compra) | Valor Unitário (R$) (ver Ordem de Compra) |
+
+### Lote None
+**Descrição:** AQUISIÇÃO DE CONJUNTO MOTOBOMBA DE EIXO VERTICAL PROLONGADO
+
+## REQUISITOS PARA PARTICIPAÇÃO
+
+- Atestado de fornecimento do produto (exceto quando adquirido como conjunto motobomba)
+- Folha de dados (ou descrição detalhada) emitida pelo Fabricante
+- Termo de Garantia do produto
+- Desenho Preliminar
+- Termo de Assistência no Estado de Pernambuco
+- Atestado de capacidade produtiva
+- Termo de Exames, Ensaios e Testes do Controle de Qualidade ou Plano de Inspeção e Teste (PIT)
+- Laboratório de Controle de Qualidade
+- Plano de pintura interna e externa
+- A COMPESA aceitará a participação de empresas em forma de consórcio nos termos previstos no Art. 1º, 5º da Lei Federal nº 13.303/16
+- Comprovação de habilitação do(s) FORNECEDOR (ES), assegurada à regra para as microempresas e empresas de pequeno porte, nos termos da do Art. 43 da Lei Complementar nº 123, de 14 de dezembro de 2006 e Decreto 6.204 de 05 de setembro de 2007
+- Empresa regularmente estabelecida no país, especializada no ramo de objeto desta licitação
+- Satisfazer integralmente as condições e exigências deste Edital
+- Cumprir os requisitos de habilitação previstos no Edital
+- Concordar com todos os termos do edital
+- Estar ciente do Código de Conduta de Fornecedores e Parceiros da COMPESA e o Código de Conduta e Integridade da COMPESA
+
+## CRITÉRIOS DE JULGAMENTO
+
+- Menor preço
+
+## ESPECIFICAÇÕES TÉCNICAS
+
+**Prazo Garantia Grupo A B:** Mínimo de 24 meses a partir da data de aprovação na inspeção de recebimento pela GLD ou 18 meses após a saída do almoxarifado para aplicação do produto (prevalecendo o maior prazo).
+
+**Prazo Garantia Pecas Sobressalentes A B:** Mínimo de 60 meses a partir da data de aprovação na inspeção de recebimento da Nota Fiscal ou 54 meses após a saída do almoxarifado para aplicação do produto (prevalecendo o maior prazo).
+
+**Prazo Garantia Grupo C:** Prazos estabelecidos da legislação brasileira.
+
+**Prazo Garantia Pecas Sobressalentes C:** Mínimo de 18 meses a partir da data de aprovação na inspeção de recebimento da Nota Fiscal ou 12 meses após a saída do almoxarifado para aplicação do produto (prevalecendo o maior prazo).
+
+**Tipo De Motor:** Elétrico de Indução com rotor em curto circuito tipo gaiola
+
+**Tipo De Rede:** Trifásico
+
+**Padrão Construtivo:** NBR 17094
+
+**Tensão Da Placa:** 380V com 03 terminais para carcaça de 63 a 200; 380/440V com no mínimo 06 terminais para carcaça maior ou igual 225
+
+**Frequência Da Rede:** 60Hz
+
+**Rendimento:** no mínimo IR3
+
+**Fator De Serviço:** 1,15 para motores menores que 500cv; 1,00 para motores maiores os iguais a 500cv
+
+**Regime:** Continuo
+
+**Grau De Proteção:** IP55
+
+**Classe Térmica De Isolamento:** No mínimo Classe F conforme NBR 7034
+
+**Relação Conjugado De Partida/ Conjugado Nominal (Cp/Cn), Máximo:** 4
+
+**Relação Conjugado Máximo/Conjugado Nominal (Cmáx/Cn), Máximo:** 4
+
+**Tempo Máx. Com Rotor Bloqueado A Quente:** no mínimo 10 s
+
+**Resistências De Aquecimento:** Embutidos na carcaça com alimentação em 220Vca (para motores com potência superior a 100 cv)
+
+**Sensores Para Proteção Térmica:** Termostatos bimetálicos inseridos na cabeça da bobina para desarme externo via contator do quadro de comando (Motores abaixo de 100cv); Termoresistor a três fios (sensor de imagem térmica), um por fase, inseridos na cabeça da bobina e terminal disponível para uso no quadro de comando compatível com relé tipo PT- 100 (Motores iguais ou maiores que 100cv)
+
+**Carcaças:** de acordo com a NBR 15632 e tabelas do Anexo I
+
+**Caixa De Ligação:** B3D (Ligação a direita) - Para potências menores que 20cv; B3T (ligação superior) ou Superior com acessório que permita a ligação em ambos os lados - Para potências maiores ou iguais a 20cv
+
+**Nível De Ruído:** conforme NBR 7565, para cada faixa de potência e rotação
+
+**Limites Da Severidade De Vibração Mecânica:** conforme NBR 11390
+
+**Dreno:** automático
+
+**Olhal De Içamento:** para carcaças a partir de 160
+
+**Lubrificação Dos Mancais E Rolamentos:** a graxa
+
+**Pintura Externa:** espessura seca mínima de 100 micrômetros
+
+**Padrão De Pintura:** C4 Atmosférico Alto (Ambiente Industrial) e Im1- Água conforme ISO/EN 12944-2
+
+**Identificacao Produto:** Placa de identificação de material não oxidável com: Fabricante, Modelo, Número de série de fabricação, Data de fabricação, Pressão, Vazão, Rotação e Diâmetro do rotor.
+
+**Caracteristicas Gerais:** BOMBA DE EIXO VERTICAL PROLONGADO PRESSÃO, VAZÃO, ROTAÇÃO, BOCAL DE RECALQUE, TIPO DE FIXAÇÃO, TIPO DE FLUIDO com ou sem base metálica.
+
+**Vazao Nominal:** m³/h, conforme descrição
+
+**Altura Manometrica Nominal:** mca, conforme descrição
+
+**Rotacao Nominal Maxima Admissivel:** rpm, conforme descrição
+
+**Rendimento:** 70% (no recalque)
+
+**Temperatura Trabalho:** 10 até 40 °C
+
+**Tipo Selagem:** Gaxetas (preferencial) ou selo mecânico (com selo sobressalente)
+
+**Tipo Acoplamento:** Acoplamento flexível tipo: cubo integrado, cubo invertido, cubo normal ou cubo engastado
+
+**Tipo Mancal Coluna:** Deslizantes, lubrificação pelo próprio líquido bombeado
+
+**Tipo Mancal Escora:** Rolamentos, lubrificação com graxa
+
+**Colunas:** Comprimento máximo menor ou igual a 02 metros
+
+**Crivo:** Distância mínima do fundo do poço ao crivo de 0,5 vezes o diâmetro da coluna de sucção
+
+**Acessorios:** Tubulações, conexões, válvulas de bloqueio e reguladoras, filtros, termômetro com contato elétrico, sistema antirreversão, abraçadeiras, ferramentas especiais, protetor de acoplamento, crivo, manômetro de pressão na saída
+
+**Materiais Fabricacao Carcaca:** Ferro Fundido Nodular (bombas > 500CV) ou Ferro fundido Cinzento (bombas < 500CV)
+
+**Materiais Fabricacao Eixo:** Aço inoxidável (AISI 420 para bombas > 500CV ou AISI 410 para bombas < 500CV)
+
+**Materiais Fabricacao Rotor:** Aço Inoxidável (ASTM A743 CF8M 316 ou similar)
+
+**Materiais Fabricacao Crivo:** Aço inoxidável (AISI 304 ou similar)
+
+**Elementos Fixacao:** Parafuso: Material e Classe de Resistência A2 70 de acordo com a norma DIN EN ISO 3506-1; Arruela: Material e Classe de Resistência 200HV - A21 de acordo com DIN EN ISO 3506-1; Porca: Material e Classe de Resistência A4 70 de acordo com a norma DIN EN ISO 3506-1
+
+**Ntc-003:** Diligência, Amostra e Inspeção de Produto
+
+**Ntc-004:** Garantia e Assistência Técnica de Produto
+
+**Ntc-005:** Grupo de Produtos
+
+**Ntc-010:** GRUPO A - Motor elétrico de baixa tensão
+
+**Ntc-111:** GRUPO A - Bomba centrifuga de eixo vertical prolongado (turbina)
 
 ## INFORMAÇÕES DE CONTATO
 
 ## DOCUMENTOS ANALISADOS
 
-- ANEXO-I-MOD.PROP.PRECO.xlsx
-- Planilha: Anexo I
-- ANEXO III - ORDEM DE COMPRA – O C
-- NTC 003-06.pdf
-- NTC 004-03.pdf
-- NTC 005-06.pdf
-- NTC 010-12.pdf
-- NTC 111-06.pdf
-- 05/06/2025, 19:37 SEI/GOVPE - 61616185 - GOVPE - Termo de Referência
+- Anexo I – Modelo de Proposta de Preço Detalhada
+- Folha ANEXO III - ORDEM DE COMPRA
+- Norma Técnica NTC-003 DILIGÊNCIA, AMOSTRA E INSPEÇÃO DE PRODUTO
+- Norma Técnica NTC-004 GARANTIA E ASSISTÊNCIA TÉCNICA DE PRODUTO
+- Norma Técnica NTC-005-06
+- Norma Técnica NTC-010 MOTOR ELÉTRICO DE BAIXA TENSÃO Especificação
+- Norma Técnica NTC-111 BOMBA CENTRÍFUGA COM EIXO VERTICAL PROLONGADO (TURBINA) Especificação
+- Termo de Referência
 - ANEXO-X-MATRIZ-RISCO.pdf
-- ANEXO X – PLANILHA DE ESTIMATIVA DE PREÇOS
-- NORMA INTERNA GGO-NI-009-01
-- 475m
-- ESA
-- EDITAL-LC110-2025.pdf
+- ANEXO X PLANILHA DE ESTIMATIVA DE PREÇOS SEI 0060500291.001353/2024-75
+- NI GGO-NI-009-01
+- Edital LICITAÇÃO.COMPESA Nº 110/2025
 
 ## INFORMAÇÕES DA ANÁLISE
 
-**Fontes Consolidadas:** 13
-**Total de Lotes:** 24
-**Total de Itens:** 78
+**Fontes Consolidadas:** 12
+**Total de Lotes:** 15
+**Total de Itens:** 37
 **Priorização:** Dados tabulares priorizados

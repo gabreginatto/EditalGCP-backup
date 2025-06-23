@@ -2,51 +2,42 @@
 
 ## INFORMAÇÕES BÁSICAS
 
-**Processo:** 0060500291.001549/2024-60
+**Processo:** SEI 0060500291.001549/2024-60
 
-**Município:** Recife
+**Município:** Pernambuco
 
-**Órgão:** COMPESA – Companhia Pernambucana de Saneamento
+**Órgão:** COMPESA - Companhia Pernambucana de Saneamento
 
-**Objeto:** Aquisição de Motobomba Centrífuga Submersível Portátil para esgotamento de valas e drenagem.
+**Objeto:** Definição de grupos de produtos para qualificação, inspeção durante a fabricação e recebimento de materiais, equipamentos e produtos químicos adquiridos pela COMPESA, incluindo bombas, hidrômetros, tubos, válvulas e produtos químicos.
 
 ## CRONOGRAMA
+
+**Data de Abertura:** 30/05/2025
+
+**Prazo para Propostas:** 30/05/2025
 
 ## INFORMAÇÕES FINANCEIRAS
 
 **Valor Total Estimado:** R$ 1.274.325,20
 
-**Unit Prices:** ['R$ 4.161,48', 'R$ 82.068,14', 'R$ 1.772,86', 'R$ 39.430,04']
-
-**Total Amounts:** ['R$ 41.614,80', 'R$ 820.681,40', 'R$ 17.728,60', 'R$ 394.300,40']
+**Total Amounts:** ['R$ 1.274.325,20']
 
 **Currency:** R$
 
-**Financial Source:** Planilha de Estimativa de Preços
+**Financial Source:** ANEXO XII PLANILHA DE ESTIMATIVA DE CUSTO
 
 ## LOTES E ITENS
 
-**Total de Lotes:** 26
-**Total de Itens:** 48
+**Total de Lotes:** 18
+**Total de Itens:** 43
 
 ### Lote 1
 **Valor:** 0
-**Itens (4):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 5502030283 BOMBA SUBMERSIVEL, ELETRICA, TRIFASICA, POTENCIA 0,98 HP, DIAMETRO DO ROTOR 142 MM SEMIAB | 10 | UND | 0 |
-| 1 | 5502030276 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 16.7mca 198.0m3/h 1750rpm MOTOR DE INDUCAO TIPO GAIOLA T | 10 | UND | 0 |
-| 1 | 5502030284 BOMBA SUBMERSIVEL 2 POL COM MANGOTE 6 METROS TOYAMA-SC2SUBKIT (OU SIMILAR) | 10 | UND | 0 |
-| 1 | 502030255 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 35mca 25,2m3/h MOTOR DE INDUCAO TIPO GAIOLA TRIFASICO 380 | 10 | UND | 0 |
-
-### Lote 1
-**Descrição:** Motobomba Submersível Elétrico Portátil
 **Itens (1):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| None | MOTOBOMBA SUBMERSIVEL ELÉTRICO PORTATIL PARA ESGOTAMENTO DE VALAS 10.0mca 50m3/h 4.9 CV 380V 60Hz TR | None | None | None |
+| 1 | 5502030283 BOMBA SUBMERSIVEL, ELETRICA, TRIFASICA, POTENCIA 0,98 HP, DIAMETRO DO ROTOR 142 MM SEMIAB | 10 | UND | 0 |
 
 ### Lote 01
 
@@ -70,28 +61,11 @@
 
 ### Lote 2
 **Valor:** 0
-
-### Lote P2_T2
-**Descrição:** Tabela 2 da página 2
-**Itens (7):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 01 | None | None | None |
-| 2 | 02 | None | None | None |
-| 3 | 03 | None | None | None |
-| 4 | 04 | None | None | None |
-| 5 | 05 | None | None | None |
-| 6 | 06 | None | None | None |
-| 7 | 07 | None | None | None |
-
-### Lote 2
-**Descrição:** Motobomba Submersível a Combustão Portátil
 **Itens (1):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| None | MOTOBOMBA SUBMERSIVEL A COMBUSTÃO PORTATIL PARA ESGOTAMENTO DE VALAS 13.0mca 72m3/h 9,5 CV (CONFORME | None | None | None |
+| 1 | 5502030276 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 16.7mca 198.0m3/h 1750rpm MOTOR DE INDUCAO TIPO GAIOLA T | 10 | UND | 0 |
 
 ### Lote 02
 
@@ -102,27 +76,15 @@
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 2 | 5502030276 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 16.7mca 198.0m3/h 1750rpm MOTOR DE INDUCAO TIPO GAIOLA T | 10 | und | R$ 82.068,14 |
+| 1 | 5502030276 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 16.7mca 198.0m3/h 1750rpm MOTOR DE INDUCAO TIPO GAIOLA T | 10 | und | R$ 82.068,14 |
 
 ### Lote 3
 **Valor:** 0
-
-### Lote P3_T4
-**Descrição:** Tabela 4 da página 3
-**Itens (10):**
+**Itens (1):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 1 | 01 | None | None | None |
-| 2 | 02 | None | None | None |
-| 3 | 03 | None | None | None |
-| 4 | 04 | None | None | None |
-| 5 | 05 | None | None | None |
-| 6 | 06 | None | None | None |
-| 7 | 07 | None | None | None |
-| 8 | 08 | None | None | None |
-| 9 | 09 | None | None | None |
-| 10 | 10 | None | None | None |
+| 1 | 5502030284 BOMBA SUBMERSIVEL 2 POL COM MANGOTE 6 METROS TOYAMA-SC2SUBKIT (OU SIMILAR) | 10 | UND | 0 |
 
 ### Lote 03
 
@@ -133,18 +95,15 @@
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 3 | 5502030284 BOMBA SUBMERSIVEL 2 POL COM MANGOTE 6 METROS TOYAMA-SC2SUBKIT (OU SIMILAR) | 10 | und | R$ 1.772,86 |
+| 1 | 5502030284 BOMBA SUBMERSIVEL 2 POL COM MANGOTE 6 METROS TOYAMA-SC2SUBKIT (OU SIMILAR) | 10 | und | R$ 1.772,86 |
 
 ### Lote 4
 **Valor:** 0
-
-### Lote P4_T5
-**Descrição:** Tabela 5 da página 4
 **Itens (1):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 1 | Planta Industrial | None | None | None |
+| 1 | 502030255 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 35mca 25,2m3/h MOTOR DE INDUCAO TIPO GAIOLA TRIFASICO 380 | 10 | UND | 0 |
 
 ### Lote 04
 
@@ -155,80 +114,69 @@
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 4 | 502030255 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 35mca 25,2m3/h MOTOR DE INDUCAO TIPO GAIOLA TRIFASICO 380 | 10 | und | R$ 39.430,04 |
-
-### Lote P5_T7
-**Descrição:** Tabela 7 da página 5
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Instalações do Distribuidor ou Revenda | None | None | None |
-
-### Lote P7_T2
-**Descrição:** Tabela 2 da página 7
-**Itens (4):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 5 | Análise | None | None | None |
-| 7 | Acessórios | None | None | None |
-| 8 | (Listar os componentes que seguiram juntamente com o produto) | None | None | None |
-| 11 | Dados o Solicitante | None | None | None |
-
-### Lote P8_T3
-**Descrição:** Tabela 3 da página 8
-**Itens (4):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 5 | Análise | None | None | None |
-| 7 | Acessórios | None | None | None |
-| 8 | (Listar os componentes que seguiram juntamente com o produto) | None | None | None |
-| 11 | Dados o Solicitante | None | None | None |
-
-### Lote 8
-**Descrição:** PEÇAS SOBRESSALENTES
-**Itens (2):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 8.1.1 | Selos mecânicos (01 (um) do lado do motor e 01 (um) do lado da bomba), idênticos ao montado no produ |  |  |  |
-| 8.1.2 | Um jogo de vedação completo (juntas e/ou gaxetas), devidamente embalado para armazenagem (quando apl |  |  |  |
-
-### Lote P9_T12
-**Descrição:** Tabela 12 da página 9
-**Itens (5):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Materiais de pequeno porte | None | None | None |
-| 2 | Materiais metálicos | None | None | None |
-| 3 | Materiais poliméricos | None | None | None |
-| 4 | Materiais compósitos | None | None | None |
-| 5 | Equipamentos | None | None | None |
+| 1 | 502030255 MOTOBOMBA CENTRIFUGA SUBMERSIVEL 35mca 25,2m3/h MOTOR DE INDUCAO TIPO GAIOLA TRIFASICO 380 | 10 | und | R$ 39.430,04 |
 
 ### Lote 12/12
 **Descrição:** MOTOBOMBA CENTRÍFUGA SUBMERSÍVEL
 
-### Lote P16_T4
-**Descrição:** Tabela 4 da página 16
-**Itens (1):**
+### Lote A
+**Descrição:** Produto sujeito à qualificação de produto (conforme NTC-002 ou edital de licitação) e inspeção no fornecedor (conforme NTC-003).
+**Itens (22):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| 1 | Descrição do lote | None | R$ | R$ |
+| 01 | Bomba Centrífuga | None | None | None |
+| 02 | Bomba Centrífuga Re-autoescorvante | None | None | None |
+| 03 | Caixa para Hidrômetro | None | None | None |
+| 04 | Conexões de Ferro Fundido | None | None | None |
+| 05 | Geradores | None | None | None |
+| 06 | Medidor de Vazão | None | None | None |
+| 07 | Motobomba Centrífuga submersa | None | None | None |
+| 08 | Motobomba Centrífuga Submersível | None | None | None |
+| 09 | Motor Elétrico | None | None | None |
+| 10 | Painel (Quadro) Elétrico | None | None | None |
+| 11 | Tampão de Ferro Fundido | None | None | None |
+| 12 | Transformador | None | None | None |
+| 13 | Tubo de Aço Carbono | None | None | None |
+| 14 | Tubo PEAD, Tubos PP e Tubos PVC-U (todas as aplicações) | None | None | None |
+| 15 | Tubos de Ferro Fundido | None | None | None |
+| 16 | Válvula Borboleta | None | None | None |
+| 17 | Válvula de Dispersão | None | None | None |
+| 18 | Válvula Gaveta | None | None | None |
+| 19 | Válvula Redutora de Pressão | None | None | None |
+| 20 | Veículos Especiais | None | None | None |
+| 21 | Ventosa de Tríplice Função | None | None | None |
+| 22 | Ventosa Simples de Alta Performance | None | None | None |
+
+### Lote B
+**Descrição:** Produto sujeito à qualificação de produto (conforme NTC-002 ou edital de licitação) e inspeção no recebimento (conforme NTC-003).
+**Itens (10):**
+
+| Item | Descrição | Quantidade | Unidade | Valor |
+|------|-----------|------------|---------|-------|
+| 01 | Hidrômetro | None | None | None |
+| 02 | Produtos Químicos | None | None | None |
+| 03 | Rolamentos | None | None | None |
+| 04 | Gaxetas | None | None | None |
+| 05 | Vedadores e Vedantes | None | None | None |
+| 06 | Pré-moldados de contrato | None | None | None |
+| 07 | Tubos e conexões de PVC | None | None | None |
+| 08 | Conexões de PP | None | None | None |
+| 09 | Atuadores Elétricos | None | None | None |
+| 10 | Dataloggers e Controladores Eletrônicos | None | None | None |
+
+### Lote C
+**Descrição:** Produto sujeito a inspeção no recebimento (conforme NTC-003), não sujeito a qualificação. São todos os produtos não enquadrados no GRUPO A e B.
 
 ### Lote None
 **Itens (1):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
 |------|-----------|------------|---------|-------|
-| Q du aa dn eti - | Especificação | None | Unidade | Valor Unitário (R$) |
+| None | Especificação | Q | Unidade | None |
 
 ## REQUISITOS PARA PARTICIPAÇÃO
 
-- TODAS AS EMPRESAS
 - Atestado de fornecimento do produto
 - Folha de dados (ou descrição detalhada) emitida pelo Fabricante
 - Desenho Preliminar (ou Desenho Técnico)
@@ -236,63 +184,106 @@
 - Termo de Exames, Ensaios e Testes do Controle de Qualidade ou Plano de Inspeção e Teste (PIT)
 - Termo de Garantia
 - Termo de Assistência Técnica no Brasil
+- Empresa regularmente estabelecida no país, especializada no ramo de objeto desta licitação
+- Satisfazer integralmente as condições e exigências deste Edital
+- Cumprir os requisitos de habilitação previstos no Edital
+
+## CRITÉRIOS DE JULGAMENTO
+
+- Atendimento às características técnicas descritas na norma
+- Rendimento da bomba (item 5.3.11)
+- Menor preço
 
 ## ESPECIFICAÇÕES TÉCNICAS
 
-**Tipo De Bomba:** Motobomba Centrífuga Submersível
+**Prazo Garantia Grupo A B:** Mínimo de 24 meses a partir da data de aprovação na inspeção de recebimento pela GLD ou 18 meses após a saída do almoxarifado para aplicação do produto (prevalecendo o maior prazo).
 
-**Tensão Trifásica:** 380V ou 440V
+**Prazo Garantia Pecas Sobressalentes Grupo A B:** Mínimo de 60 meses a partir da data de aprovação na inspeção de recebimento da Nota Fiscal ou 54 meses após a saída do almoxarifado para aplicação do produto (prevalecendo o maior prazo).
 
-**Tipo De Fixação:** Flange (ANSI 125psi FF ou DIN) com dispositivo de acoplamento automático
+**Prazo Garantia Grupo C:** Prazos estabelecidos da legislação brasileira.
 
-**Condições De Instalação:** Semipermanente em poço úmido; Vertical permanente em poço seco; horizontal permanente em poço seco
+**Prazo Garantia Pecas Sobressalentes Grupo C:** Mínimo de 18 meses a partir da data de aprovação na inspeção de recebimento da Nota Fiscal ou 12 meses após a saída do almoxarifado para aplicação do produto (prevalecendo o maior prazo).
 
-**Acessórios:** Corrente (mínimo 15 metros); Tubo ou Cabo de Aço Guia (mínimo 6 metros); Suporte do Guia; Conexão de Descarga (pedestal de engate rápido); Relé de supervisão e proteção (220 Vca)
+**Carcaca:** Ferro Fundido Cinzento GG 25 (Norma: ASTM A48 CL 35B) ou Ferro Fundido Nodular (Norma: ASTM A536 60-40-18, ou DIN GGG 40, ou similar)
 
-**Tipo De Fluido:** Esgoto (passagem de sólidos: diâmetro mínimo de 35 mm); Água Bruta ou Tratada
+**Eixo:** Aço inoxidável Austenítico (norma: AISI 316 ou AISI 420 ou AISI 303 ou AISI 403, ou similar) ou Aço carbono ASTM A572 gr 50
 
-**Cabos De Potência E De Controle:** comprimento mínimo de 10m
+**Rotor:** Ferro Fundido Cinzento GG 25 (Norma: ASTM A48 CL 35B) ou Ferro Fundido com alto teor de cromo (25%)
 
-**Temperatura De Trabalho (Ambiente):** 10 até 40 °C
+**Alca De Icamento:** Preferencialmente Aço inoxidável 304, podendo ser utilizado ferro fundido
 
-**Tipo De Selagem:** Selo Mecânico
+**Elementos De Fixacao:** Aço inoxidável AISI 304
 
-**Tipo De Mancal:** Rolamentos de esferas blindados pré-lubrificados
+**Motor Eletrico:** Apto a operar com inversor de frequência ou soft-starter; Classe de isolação mínima (para motor superior a 3CV): H; Índice de proteção do motor IP68; Sensor para detecção de umidade; Sensores para proteção térmica: Termoresistor ou Sensor de temperatura tipo Termopar ou bimetálico
 
-**Rotor:** aberto, semi-aberto, auto-limpante ou fechado
+**Acionamento Tipo Motor Elétrico - Vazão Mínima:** Conforme descrição longa
 
-**Carcaça:** Ferro Fundido Cinzento GG 25 (ASTM A48 CL 35B) ou Ferro Fundido Nodular (ASTM A536 60-40-18, ou DIN GGG 40)
+**Acionamento Tipo Motor Elétrico - Altura Manométrica:** Conforme descrição longa
 
-**Eixo:** Aço inoxidável Austenítico (AISI 316 ou AISI 420 ou AISI 303 ou AISI 403) ou Aço carbono ASTM A572 gr 50
+**Acionamento Tipo Motor Elétrico - Tensão De Operação:** Monofásico: 220Vca; Trifásica: 380Vca
 
-**Alça De Içamento:** Aço inoxidável 304 ou ferro fundido
+**Acionamento Tipo Motor Elétrico - Frequência:** 60 HZ
 
-**Motor Elétrico:** Apto a operar com inversor de frequência ou soft-starter; Tomada plug 3P + T tipo 6h / 32 A; Classe de isolação mínima F; Índice de proteção do motor IP68;
+**Acionamento Tipo Motor Elétrico - Número De Fase:** conforme descrição longa
 
-**Pintura:** Externa epóxi conforme padrão de cores do fabricante
+**Acionamento Tipo Motor Elétrico - Rotação Máxima:** 3500(2 pólos)
 
-**Identificação Do Produto:** O produto deve possuir uma placa de identificação de aço inoxidável firmemente presa com as seguintes informações gravadas de forma indelével (no mínimo as seguintes informações): Fabricante; Modelo; Número de série de fabricação; Data de fabricação; Pressão; Vazão; Rotação e Diâmetro do rotor.
+**Acionamento Tipo Motor Elétrico - Potência Mínima:** conforme descrição longa
+
+**Acionamento Tipo Motor Elétrico - Fator De Potência Mínimo:** 0,8
+
+**Acionamento Tipo Motor Elétrico - Cabo De Alimentação:** 10 metros de cabo elétrico (4 x 2,5 mm²)
+
+**Acionamento Tipo Motor A Combustão - Comprimento (Entre Motor E Bomba):** mínimo de 6,0 m
+
+**Acionamento Tipo Motor A Combustão - Com Mangote Flexível:** mínimo de 10 m
+
+**Acionamento Tipo Motor A Combustão - Diâmetro De Recalque:** mínimo de 3 (polegadas)
+
+**Acionamento Tipo Motor A Combustão - Altura Manométrica:** Conforme Descrição longa
+
+**Acionamento Tipo Motor A Combustão - Vazão:** Conforme Descrição longa
+
+**Motor A Combustão - Tipo De Motor:** Monocilíndrico, 4 tempos, Com refrigeração forçada a ar, Eixo horizontal
+
+**Motor A Combustão - Combustível:** Gasolina
+
+**Motor A Combustão - Potência Nominal Mínima:** Conforme descrição longa
+
+**Motor A Combustão - Potência Máxima:** até 20% a mais que a nominal
+
+**Motor A Combustão - Potência Nominal:** máxima de 9,5 HP(CV)
+
+**Motor A Combustão - Rotações:** mínimo de 3600 rpm
+
+**Motor A Combustão - Torque:** máximo de 20 a 2500 Nm
+
+**Motor A Combustão - Sistema De Partida:** retrátil
+
+**Motor A Combustão - Tanque De Combustível:** mínimo de 6,5 l
+
+**Motor A Combustão - Peso Líquido:** máximo de 35 Kg
 
 ## INFORMAÇÕES DE CONTATO
 
 ## DOCUMENTOS ANALISADOS
 
-- ANEXO III – ORDEM DE COMPRA
-- ANEXO I – MODELO DE PROPOSTA DE PREÇO DETALHADA
-- ANEXO-IX-NTC-003.pdf
-- ANEXO-IX-NTC-004.pdf
-- ANEXO-IX-NTC-005.pdf
-- Norma Técnica NTC-013
-- Norma Técnica NTC-032
+- ANEXO III ORDEM DE COMPRA OC
+- Anexo I – Modelo de Proposta de Preço Detalhada
+- Norma Técnica NTC-003 DILIGÊNCIA, AMOSTRA E INSPEÇÃO DE PRODUTO
+- Norma Técnica NTC-004 GARANTIA E ASSISTÊNCIA TÉCNICA DE PRODUTO
+- Norma Técnica NTC-005-06
+- Norma Técnica NTC-013 MOTOBOMBA CENTRÍFUGA SUBMERSÍVEL
+- Norma Técnica NTC-032 MOTOBOMBA CENTRÍFUGA SUBMERSÍVEL PORTÁTIL PARA ESGOTAMENTO DE VALA E DRENAGEM Especificação
 - Termo de Referência
 - ETOL METI UNIDAD
-- ANEXO XII – PLANILHA DE ESTIMATIVA DE PREÇOS
+- ANEXO XII PLANILHA DE ESTIMATIVA DE PREÇOS
 - ANEXO-X-MATRIZ.RISCO.pdf
-- EDITAL-LC096.2025.pdf
+- Edital LICITAÇÃO.COMPESA Nº 096/2025
 
 ## INFORMAÇÕES DA ANÁLISE
 
 **Fontes Consolidadas:** 12
-**Total de Lotes:** 26
-**Total de Itens:** 48
+**Total de Lotes:** 18
+**Total de Itens:** 43
 **Priorização:** Dados tabulares priorizados

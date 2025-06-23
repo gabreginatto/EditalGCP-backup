@@ -6,11 +6,15 @@
 
 **Município:** Pernambuco
 
-**Órgão:** COMPESA
+**Órgão:** COMPESA - Companhia Pernambucana de Saneamento
 
-**Objeto:** Padronizar e orientar sobre critérios e uso de índices de reajuste a serem aplicados nos contratos mantidos pela Compesa com seus fornecedores.
+**Objeto:** Padronização e orientação sobre critérios e uso de índices de reajuste a serem aplicados nos contratos mantidos pela Compesa com seus fornecedores.
 
 ## CRONOGRAMA
+
+**Data de Abertura:** 04/06/2025
+
+**Prazo para Propostas:** 04/06/2025
 
 ## INFORMAÇÕES FINANCEIRAS
 
@@ -18,11 +22,10 @@
 
 ## LOTES E ITENS
 
-**Total de Lotes:** 25
-**Total de Itens:** 101
+**Total de Lotes:** 14
+**Total de Itens:** 30
 
 ### Lote 1
-**Valor:** 0
 **Itens (2):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
@@ -52,7 +55,6 @@
 | 2 | 5502080184 CONJUNTO MOTOBOMBA MONOBLOCO CENTRIFUGA EIXO HORIZONTAL MULTIESTAGIO 15m3/H 90mca TRIFASI | 5 | und | R$ 9.438,97 |
 
 ### Lote 2
-**Valor:** 0
 **Itens (3):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
@@ -75,7 +77,6 @@
 | 3 | 5502050355 CONJUNTO MOTOBOMBA CENTRIFUGA EIXO HORIZONTAL COM ROTOR BI APOIADO 180m3/h 193.06mca 1750 | 5 | und | R$ 282.291,16 |
 
 ### Lote 3
-**Valor:** 0
 **Itens (5):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
@@ -102,7 +103,6 @@
 | 5 | 5501030363 BOMBA CENTRIFUGA HORIZONTAL MULTIESTAGIO (3 ESTAGIOS) 205m3/h 150mca 1750rpm ROTOR ACO IN | 6 | und | R$ 223.543,47 |
 
 ### Lote 4
-**Valor:** 0
 **Itens (4):**
 
 | Item | Descrição | Quantidade | Unidade | Valor |
@@ -111,14 +111,6 @@
 | 2 | 5502070027 CONJ. MOTOBOMBA CENTRIFUGA BIPARTIDA AXIALMENTE EEAT GURJAU 1667 M3/H 29 MCA SUC 18 POL R | 6 | UND | 0 |
 | 3 | 5502050878 CONJUNTO MOTOBOMBA CENTRIFUGA EIXO HORIZONTAL COM ROTOR ACO INOX BI-APOIADO 360 m3/h 100 | 5 | UND | 0 |
 | 4 | 5502080198 CONJUNTO MOTOBOMBA CENTRIFUGA EIXO HORIZ. COM ROTOR BI-APOIADO MONOESTAGIO 150m3/h 105mca | 5 | UND | 0 |
-
-### Lote P4_T5
-**Descrição:** Tabela 5 da página 4
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Planta Industrial | None | None | None |
 
 ### Lote 04
 
@@ -134,172 +126,40 @@
 | 3 | 5502050878 CONJUNTO MOTOBOMBA CENTRIFUGA EIXO HORIZONTAL COM ROTOR ACO INOX BI-APOIADO 360 m3/h 100 | 5 | und | R$ 234.064,90 |
 | 4 | 5502080198 CONJUNTO MOTOBOMBA CENTRIFUGA EIXO HORIZ. COM ROTOR BI-APOIADO MONOESTAGIO 150m3/h 105mca | 5 | und | R$ 132.353,55 |
 
-### Lote P5_T7
-**Descrição:** Tabela 7 da página 5
-**Itens (1):**
+### Lote None
+**Descrição:** REGISTRO DE PREÇOS PARA AQUISIÇÃO DE CONJUNTO MOTOBOMBA CENTRÍFUGA
 
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Instalações do Distribuidor ou Revenda | None | None | None |
+## REQUISITOS PARA PARTICIPAÇÃO
 
-### Lote P9_T12
-**Descrição:** Tabela 12 da página 9
-**Itens (5):**
+- Empresa regularmente estabelecida no país, especializada no ramo de objeto desta licitação
+- Satisfazer integralmente as condições e exigências deste Edital
+- Cumprir os requisitos de habilitação previstos no Edital
 
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Materiais de pequeno porte | None | None | None |
-| 2 | Materiais metálicos | None | None | None |
-| 3 | Materiais poliméricos | None | None | None |
-| 4 | Materiais compósitos | None | None | None |
-| 5 | Equipamentos | None | None | None |
+## CRITÉRIOS DE JULGAMENTO
 
-### Lote P19_T17
-**Descrição:** Tabela 17 da página 19
-**Itens (4):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 5 | Análise | None | None | None |
-| 7 | Acessórios | None | None | None |
-| 8 | (Listar os componentes que seguiram juntamente com o produto) | None | None | None |
-| 11 | Dados o Solicitante | None | None | None |
-
-### Lote P20_T18
-**Descrição:** Tabela 18 da página 20
-**Itens (4):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 5 | Análise | None | None | None |
-| 7 | Acessórios | None | None | None |
-| 8 | (Listar os componentes que seguiram juntamente com o produto) | None | None | None |
-| 11 | Dados o Solicitante | None | None | None |
-
-### Lote P24_T21
-**Descrição:** Tabela 21 da página 24
-**Itens (7):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 01 | None | None | None |
-| 2 | 02 | None | None | None |
-| 3 | 03 | None | None | None |
-| 4 | 04 | None | None | None |
-| 5 | 05 | None | None | None |
-| 6 | 06 | None | None | None |
-| 7 | 07 | None | None | None |
-
-### Lote P25_T23
-**Descrição:** Tabela 23 da página 25
-**Itens (10):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 01 | None | None | None |
-| 2 | 02 | None | None | None |
-| 3 | 03 | None | None | None |
-| 4 | 04 | None | None | None |
-| 5 | 05 | None | None | None |
-| 6 | 06 | None | None | None |
-| 7 | 07 | None | None | None |
-| 8 | 08 | None | None | None |
-| 9 | 09 | None | None | None |
-| 10 | 10 | None | None | None |
-
-### Lote P28_T29
-**Descrição:** Tabela 29 da página 28
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 3 | 3.2. Descrição Longa | None | None | None |
-
-### Lote P31_T37
-**Descrição:** Tabela 37 da página 31
-**Itens (25):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | as dimensões básicas externas e massas aproximadas dos principais componentes, emitido pelo | None | None | None |
-| 2 | FABRICANTE; | None | None | None |
-| 3 | 8.2.3. Termo de Assistência no Estado de Pernambuco: O PROPONENTE deverá apresentar | None | None | None |
-| 4 | documento emitido pelo FABRICANTE, indicando o nome, endereço, telefone e e-mail para | None | None | None |
-| 5 | contato das assistências técnicas autorizadas situadas no estado de Pernambuco; | None | None | None |
-| 6 | 8.2.4. Atestado de capacidade produtiva: O PROPONENTE deverá enviar documento em que o | None | None | None |
-| 7 | FABRICANTE ateste a sua capacidade produtiva mensal para o(s) produto(s) que solicita | None | None | None |
-| 8 | qualificação. Tal documento poderá ser utilizado para fins de comprovação da capacidade | None | None | None |
-| 9 | produtiva do FABRICANTE durante diligência; | None | None | None |
-| 10 | 8.2.5. Termo de Exames, Ensaios e Testes do Controle de Qualidade ou Plano de Inspeção e Teste | None | None | None |
-| 11 | (PIT): O FORNECEDOR deverá enviar documento emitido pelo FABRICANTE apresentando a | None | None | None |
-| 12 | relação dos ensaios e testes realizados nas etapas de: recebimento da matéria prima, durante a | None | None | None |
-| 13 | fabricação e no produto acabado, indicando para cada ensaio e/ou teste a norma aplicada; | None | None | None |
-| 14 | 8.2.6. Laboratório de Controle de Qualidade: O PROPONENTE deverá enviar documento emitido pelo | None | None | None |
-| 15 | FABRICANTE informando se este possui nas suas instalações laboratório de qualidade/testes | None | None | None |
-| 16 | ou se o mesmo é terceirizado. Nesse último caso, deverá ser indicado o nome, endereço e CNPJ | None | None | None |
-| 17 | do(s) laboratório(s) informando quais ensaios são realizados; | None | None | None |
-| 18 | 8.2.7. Plano de pintura interna e externa: O PROPONENTE deverá apresentar esquema de pintura | None | None | None |
-| 19 | proposto com as informações de tinta, número de demãos, preparação de superfície, espessura | None | None | None |
-| 20 | da tinta, ensaios de verificação, ficha técnica das tintas, entre outros, emitida pelo FABRICANTE | None | None | None |
-| 21 | 8.2.8. Diligência: O acesso aos colaboradores da COMPESA as instalações do Fabricante para cada | None | None | None |
-| 22 | item ofertado para verificação das condições de fabricação, testes e ensaios e adequação as | None | None | None |
-| 23 | normas técnicas, mediante prévia programação, para complemento da etapa de qualificação | None | None | None |
-| 24 | técnica. | None | None | None |
-| 27 | 8.2.9. Amostras: Amostra(s) do(s) item (ns) ofertado(s) (aplicável apenas a motores abaixo de 20cv). | None | None | None |
-
-### Lote P32_T40
-**Descrição:** Tabela 40 da página 32
-**Itens (10):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | referência | None | None | None |
-| 2 | 10.2. Os motores e devem ter garantia mínima de 02 (dois) anosa a partir da emissão da nota fiscal; | None | None | None |
-| 3 | 10.3. O sistema de garantia e controle de qualidade do fornecedor deve ser devidamente documentado e | None | None | None |
-| 4 | apresentado na proposta, de forma a permitir total rastreabilidade das inspeções, ensaios intermediá | None | None | None |
-| 5 | e finais; | None | None | None |
-| 6 | 10.4. O motor elétrico deve ser certificado pelo INMETRO ou organismo internacional reconhecido, em | None | None | None |
-| 7 | conformidade com a NBR17094. | None | None | None |
-| 8 | 10.5. O Fornecedor deve possuir Assistência Técnica, permanente ou por meio de seus representantes, | None | None | None |
-| 9 | Estado de Pernambuco, com oficina própria para atender a reparos ou orientar sobre aplicações de seu | None | None | None |
-| 10 | equipamentos; | None | None | None |
-
-### Lote P33_T43
-**Descrição:** Tabela 43 da página 33
-**Itens (2):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | 9.3; | None | None | None |
-| 2 | 12.2. Caracteriza-se pela comprovação do atendimento ao especificado; | None | None | None |
-
-### Lote P34_T3
-**Descrição:** Tabela 3 da página 34
-**Itens (1):**
-
-| Item | Descrição | Quantidade | Unidade | Valor |
-|------|-----------|------------|---------|-------|
-| 1 | Descrição do lote | None | R$ | R$ |
+- Menor preço
 
 ## INFORMAÇÕES DE CONTATO
 
-**Website:** www.compesa.com.br/portaldesuprimentos
+**Address:** Avenida da Recuperação, s/n Dois Irmãos Recife PE CEP 52171-340
+
+**Email:** gld@compesa.com.br
 
 ## DOCUMENTOS ANALISADOS
 
 - ANEXO-I-MOD-PROPOSTA-PRECO.xlsx
 - Planilha: Anexo I
-- ANEXO-IX-NORMAS-TECNICAS.pdf
-- TERMO DE REFERÊNCIA
+- Norma Técnica NTC-003 DILIGÊNCIA, AMOSTRA E INSPEÇÃO DE PRODUTO
+- TERMO DE REFERÊNCIA Nº Processo SEI: 0060500291.000219/2025-38
 - ANEXO-X-MATRIZ-RISCO.pdf
-- ANEXO XII – PLANILHA DE ESTIMATIVA DE PREÇOS
-- GGO-NI-009-01 - Norma Interna Aplicação de Critérios para os Reajustes Contratuais
-- LC099-2025-EDITAL.pdf
-- Aviso de Licitação no Diário Oficial da União – DOU
+- ANEXO XII PLANILHA DE ESTIMATIVA DE PREÇOS
+- NORMA INTERNA GGO-NI-009-01
+- Edital LICITAÇÃO.COMPESA Nº 099/2025
+- Aviso de Licitação no Diário Oficial da União DOU
 
 ## INFORMAÇÕES DA ANÁLISE
 
 **Fontes Consolidadas:** 8
-**Total de Lotes:** 25
-**Total de Itens:** 101
+**Total de Lotes:** 14
+**Total de Itens:** 30
 **Priorização:** Dados tabulares priorizados

@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  edital-gcp:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      # Flask Security
+      - FLASK_APP_SECURITY_TOKEN=${FLASK_APP_SECURITY_TOKEN}
+      
+      # Notion Configuration
+      - NOTION_TOKEN=${NOTION_TOKEN}
+      
+      # Company-specific Notion Database IDs
+      - COPASA_NOTION_DB_ID=${COPASA_NOTION_DB_ID}
+      - SANEPAR_NOTION_DB_ID=${SANEPAR_NOTION_DB_ID}
+      - SANEAGO_NOTION_DB_ID=${SANEAGO_NOTION_DB_ID}
+      - COMPESA_NOTION_DB_ID=${COMPESA_NOTION_DB_ID}
+      - CAGECE_NOTION_DB_ID=${CAGECE_NOTION_DB_ID}
+      - CESAN_NOTION_DB_ID=${CESAN_NOTION_DB_ID}
+      
+      # Company-specific Google Drive Folder IDs
+      - COPASA_GDRIVE_FOLDER_ID=${COPASA_GDRIVE_FOLDER_ID}
+      - SANEPAR_GDRIVE_FOLDER_ID=${SANEPAR_GDRIVE_FOLDER_ID}
+      - SANEAGO_GDRIVE_FOLDER_ID=${SANEAGO_GDRIVE_FOLDER_ID}
+      - COMPESA_GDRIVE_FOLDER_ID=${COMPESA_GDRIVE_FOLDER_ID}
+      - CAGECE_GDRIVE_FOLDER_ID=${CAGECE_GDRIVE_FOLDER_ID}
+      - CESAN_GDRIVE_FOLDER_ID=${CESAN_GDRIVE_FOLDER_ID}
+      
+      # Google Drive Service Account Key Path
+      - GDRIVE_SA_KEY_PATH=/app/service-account-key.json
+      
+      # Development settings
+      - PORT=8080
+      - FLASK_ENV=production
+    volumes:
+      # Mount your Google Drive service account key
+      - ./service-account-key.json:/app/service-account-key.json:ro
+      # Mount your Vertex AI key
+      - ./vertex-ai-key.json:/app/vertex-ai-key.json:ro
+      # Mount output directory for local access to results
+      - ./local_output:/app/output
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s

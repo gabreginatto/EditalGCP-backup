@@ -288,14 +288,30 @@ def upload_process_outputs(
         raise FileNotFoundError(f"JSON file not found: {json_path}")
     
     # Step 2: Determine configuration from environment or parameters
+    # Extract base company name for keyword-specific company IDs (e.g., COPASA-TUBOS -> COPASA)
     if not company_name:
-        company_name = os.getenv("COMPANY_NAME")
-        if not company_name:
-            raise ValueError("company_name not provided and COMPANY_NAME environment variable not set")
+        # Try to infer from ZIP filename if available
+        zip_name = Path(zip_path).name.upper()
+        if "COPASA" in zip_name:
+            company_name = "COPASA"
+        elif "SANEPAR" in zip_name:
+            company_name = "SANEPAR"
+        elif "SANEAGO" in zip_name:
+            company_name = "SANEAGO"
+        elif "COMPESA" in zip_name:
+            company_name = "COMPESA"
+        elif "CAGECE" in zip_name:
+            company_name = "CAGECE"
+        elif "CESAN" in zip_name:
+            company_name = "CESAN"
+        else:
+            # Default fallback
+            company_name = "ANALYSIS"
     
     if not parent_folder_id:
-        # Try company-specific folder ID first
-        folder_env_var = f"{company_name.upper()}_GDRIVE_FOLDER_ID"
+        # Extract base company for environment variable lookup (handles COPASA-TUBOS -> COPASA)
+        base_company = company_name.split('-')[0] if '-' in company_name else company_name
+        folder_env_var = f"{base_company.upper()}_GDRIVE_FOLDER_ID"
         parent_folder_id = os.getenv(folder_env_var) or os.getenv("GDRIVE_PARENT_FOLDER_ID")
         if not parent_folder_id:
             raise ValueError(f"parent_folder_id not provided and {folder_env_var} or GDRIVE_PARENT_FOLDER_ID environment variable not set")
@@ -330,7 +346,9 @@ def upload_process_outputs(
         upload_log["service"] = "initialized successfully"
         
         # Step 4: Create organized folder structure
-        folder_name = create_organized_folder_name(company_name, title, process_id)
+        # Use base company name for folder creation (COPASA-TUBOS -> COPASA)
+        base_company = company_name.split('-')[0] if '-' in company_name else company_name
+        folder_name = create_organized_folder_name(base_company, title, process_id)
         folder_id = create_folder_in_gdrive(service, folder_name, parent_folder_id)
         upload_log["folder"] = f"created/found folder '{folder_name}' (ID: {folder_id})"
         
@@ -339,13 +357,15 @@ def upload_process_outputs(
         
         # Upload ZIP file
         try:
-            zip_filename = f"{company_name}_{process_id}.zip"
+            base_company = company_name.split('-')[0] if '-' in company_name else company_name
+            zip_filename = f"{base_company}_{process_id}.zip"
             zip_file_id = upload_with_retry(service, zip_path, folder_id, zip_filename)
             upload_log["zip"] = f"uploaded successfully (ID: {zip_file_id})"
             
             # Generate shareable link
             zip_link = create_shareable_link(service, zip_file_id)
             results["zip_link"] = zip_link
+            results["zip_file_id"] = zip_file_id
             
         except Exception as e:
             upload_log["zip"] = f"upload failed: {str(e)}"
@@ -353,13 +373,15 @@ def upload_process_outputs(
         
         # Upload Markdown file
         try:
-            md_filename = f"analysis_{company_name}_{process_id}.md"
+            base_company = company_name.split('-')[0] if '-' in company_name else company_name
+            md_filename = f"analysis_{base_company}_{process_id}.md"
             md_file_id = upload_with_retry(service, md_path, folder_id, md_filename)
             upload_log["markdown"] = f"uploaded successfully (ID: {md_file_id})"
             
             # Generate shareable link
             md_link = create_shareable_link(service, md_file_id)
             results["md_link"] = md_link
+            results["markdown_file_id"] = md_file_id
             
         except Exception as e:
             upload_log["markdown"] = f"upload failed: {str(e)}"
@@ -368,7 +390,8 @@ def upload_process_outputs(
         # Upload JSON file (optional)
         if json_path:
             try:
-                json_filename = f"data_{company_name}_{process_id}.json"
+                base_company = company_name.split('-')[0] if '-' in company_name else company_name
+                json_filename = f"data_{base_company}_{process_id}.json"
                 json_file_id = upload_with_retry(service, json_path, folder_id, json_filename)
                 upload_log["json"] = f"uploaded successfully (ID: {json_file_id})"
                 
@@ -467,7 +490,7 @@ def batch_upload_and_register(folder_path: str, company_name: Optional[str] = No
     return results
 
 def upload_tender_files(zip_path: str, markdown_path: str, object_name: str, process_number: str, 
-                       parent_folder_id: str = "15Lko7_q9d9G1m1NFsvzmR1FSKgj-b2tG",
+                       parent_folder_id: str = None,
                        key_path: str = None) -> dict:
     """
     Legacy function for backward compatibility.
@@ -477,12 +500,28 @@ def upload_tender_files(zip_path: str, markdown_path: str, object_name: str, pro
     """
     # Delegate to new function with appropriate parameters
     try:
+        # Extract company name from object_name or ZIP filename for proper handling
+        company_name = None
+        if "COPASA" in (object_name.upper() if object_name else ""):
+            company_name = "COPASA"
+        elif "SANEPAR" in (object_name.upper() if object_name else ""):
+            company_name = "SANEPAR"
+        elif "SANEAGO" in (object_name.upper() if object_name else ""):
+            company_name = "SANEAGO"
+        elif "COMPESA" in (object_name.upper() if object_name else ""):
+            company_name = "COMPESA"
+        elif "CAGECE" in (object_name.upper() if object_name else ""):
+            company_name = "CAGECE"
+        elif "CESAN" in (object_name.upper() if object_name else ""):
+            company_name = "CESAN"
+        
         result = upload_process_outputs(
             zip_path=zip_path,
             md_path=markdown_path,
             title=object_name,
             process_id=process_number,
-            parent_folder_id=parent_folder_id
+            parent_folder_id=parent_folder_id,
+            company_name=company_name
         )
         
         # Transform result to match legacy format

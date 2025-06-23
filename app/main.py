@@ -98,6 +98,19 @@ def cagece_webhook():
 def cesan_webhook():
     return create_company_webhook('CESAN')()
 
+# COPASA keyword-specific webhooks
+@app.route('/webhook/copasa-tubos', methods=['POST'])
+def copasa_tubos_webhook():
+    return create_company_webhook('COPASA-TUBOS')()
+
+@app.route('/webhook/copasa-medidores', methods=['POST'])
+def copasa_medidores_webhook():
+    return create_company_webhook('COPASA-MEDIDORES')()
+
+@app.route('/webhook/copasa-polimeros', methods=['POST'])
+def copasa_polimeros_webhook():
+    return create_company_webhook('COPASA-POLIMEROS')()
+
 # Keep the original generic webhook for backward compatibility
 @app.route('/webhook/trigger-handler', methods=['POST'])
 def trigger_handler_webhook():
@@ -282,17 +295,17 @@ def process_company_webhook(data: dict):
                         database_id=notion_database_id
                     )
                     
-                    if notion_result.get("success"):
-                        logger.info(f"✅ Notion entry created: {notion_result.get('page_url')}")
+                    if notion_result.get("status") == "SUCCESS":
+                        logger.info(f"✅ Notion entry created: {notion_result.get('notion_url')}")
                         processed_tenders_info.append({
                             "tender_id": tender_id,
                             "notion_page_id": notion_result.get("page_id"),
-                            "notion_page_url": notion_result.get("page_url"),
+                            "notion_page_url": notion_result.get("notion_url"),
                             "zip_link": zip_link,
                             "markdown_link": markdown_link
                         })
                     else:
-                        results["errors"].append(f"Notion integration failed for {tender_id}: {notion_result.get('error')}")
+                        results["errors"].append(f"Notion integration failed for {tender_id}: {notion_result.get('log')}")
 
                 except Exception as e:
                     logger.error(f"❌ Error processing tender {tender_id}: {e}", exc_info=True)

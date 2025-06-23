@@ -12,4 +12,8 @@ COMPANY_HANDLER_MAP = {
     "COMPESA_ACOMP": "handlers.dynamic_handler_COMPESA_acompanhamento",
     "COMPESA_AVISO": "handlers.dynamic_handler_COMPESA_aviso",
     "COPASA": "handlers.dynamic_handler_COPASA",
+    # COPASA keyword-specific variants (use same handler with different keywords)
+    "COPASA-TUBOS": "handlers.dynamic_handler_COPASA",
+    "COPASA-MEDIDORES": "handlers.dynamic_handler_COPASA", 
+    "COPASA-POLIMEROS": "handlers.dynamic_handler_COPASA",
 }

@@ -408,7 +408,7 @@ def determine_notion_database(company_name: str) -> str:
     Determine the correct Notion database ID based on company.
     
     Args:
-        company_name: Company identifier (e.g., "SANEAGO")
+        company_name: Company identifier (e.g., "SANEAGO", "COPASA-TUBOS")
         
     Returns:
         Notion database ID
@@ -416,8 +416,9 @@ def determine_notion_database(company_name: str) -> str:
     Raises:
         ValueError: If database ID not found for company
     """
-    # Try company-specific database ID first
-    db_env_var = f"{company_name.upper()}_NOTION_DB_ID"
+    # Extract base company for environment variable lookup (handles COPASA-TUBOS -> COPASA)
+    base_company = company_name.split('-')[0] if '-' in company_name else company_name
+    db_env_var = f"{base_company.upper()}_NOTION_DB_ID"
     database_id = os.getenv(db_env_var)
     
     if not database_id:
@@ -425,7 +426,7 @@ def determine_notion_database(company_name: str) -> str:
         database_id = os.getenv("NOTION_DATABASE_ID")
     
     if not database_id:
-        raise ValueError(f"Notion database ID not found. Set {db_env_var} or NOTION_DATABASE_ID environment variable")
+        raise ValueError(f"Notion database ID not found. Set {db_env_var} or NOTION_DATABASE_ID environment variable. Base company: {base_company}")
     
     return database_id
 
@@ -502,8 +503,21 @@ def create_notion_entry(
         
         # Step 4: Determine company and database
         if not company_name:
-            company_name = os.getenv("COMPANY_NAME")
-            if not company_name:
+            # Try to infer from markdown path or fields
+            md_path_upper = md_path.upper()
+            if "COPASA" in md_path_upper:
+                company_name = "COPASA"
+            elif "SANEPAR" in md_path_upper:
+                company_name = "SANEPAR"
+            elif "SANEAGO" in md_path_upper:
+                company_name = "SANEAGO"
+            elif "COMPESA" in md_path_upper:
+                company_name = "COMPESA"
+            elif "CAGECE" in md_path_upper:
+                company_name = "CAGECE"
+            elif "CESAN" in md_path_upper:
+                company_name = "CESAN"
+            else:
                 # Try to extract from fields
                 company_name = fields.get("Organização", "").split()[0] if fields.get("Organização") else None
             if not company_name:
@@ -516,9 +530,10 @@ def create_notion_entry(
             source_url = "https://example.com/source"  # Default placeholder
         
         # Step 5: Prepare Notion properties
-        # Create unique page title using process and company
+        # Create unique page title using process and base company (COPASA-TUBOS -> COPASA)
+        base_company = company_name.split('-')[0] if '-' in company_name else company_name
         processo = fields.get("Processo", "UNKNOWN")
-        page_title = f"{company_name}_{processo}"
+        page_title = f"{base_company}_{processo}"
         
         # Map fields to Notion properties using correct schema
         additional_properties = {}
@@ -552,7 +567,7 @@ def create_notion_entry(
             "Data Descoberta": {"date": {"start": datetime.utcnow().isoformat()[:10]}},  # Date only format
             "Resumo AI": {"rich_text": [{"text": {"content": resumo_ai[:2000]}}]},  # Notion limit
             "Link Drive": {"url": zip_link},
-            "Empresa (ID)": {"rich_text": [{"text": {"content": company_name}}]}
+            "Empresa (ID)": {"rich_text": [{"text": {"content": base_company}}]}
         }
         
         # Add additional properties
@@ -777,12 +792,14 @@ def create_tender_entry_from_analysis(
     database_id: str = "2110e84fecbd80c59835d0d6cc2e7b80"
 ) -> dict:
     """Legacy function for backward compatibility. Use create_notion_entry() instead."""
+    # Extract base company for proper handling (COPASA-TUBOS -> COPASA)
+    base_company = company_id.split('-')[0] if '-' in company_id else company_id
     return create_notion_entry(
         md_path=markdown_path,
         zip_link=zip_link,
         md_link=markdown_link,
         source_url=source_url,
-        company_name=company_id,
+        company_name=base_company,
         database_id=database_id
     )
 

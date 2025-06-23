@@ -109,16 +109,33 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
             return result["markdown_path"]
         elif "consolidated_file" in result:
             # Handle the case where EditalAnalyzer returns consolidated_file
+            # But first check if there's a detailed file in the same directory
             consolidated_path = result["consolidated_file"]
             if os.path.exists(consolidated_path):
-                logger.info(f"Found consolidated markdown file at: {consolidated_path}")
-                return consolidated_path
+                # Look for detailed file in the same directory
+                consolidated_dir = os.path.dirname(consolidated_path)
+                consolidated_base = os.path.basename(consolidated_path)
+                detailed_name = consolidated_base.replace("_consolidated.md", "_detailed.md")
+                detailed_path = os.path.join(consolidated_dir, detailed_name)
+                
+                if os.path.exists(detailed_path):
+                    logger.info(f"Found detailed markdown file at: {detailed_path} (preferred over consolidated)")
+                    return detailed_path
+                else:
+                    logger.info(f"Found consolidated markdown file at: {consolidated_path}")
+                    return consolidated_path
             else:
                 # Try to find it relative to current directory
                 if os.path.exists(os.path.join(os.getcwd(), consolidated_path)):
                     full_path = os.path.join(os.getcwd(), consolidated_path)
-                    logger.info(f"Found consolidated markdown file at: {full_path}")
-                    return full_path
+                    # Check for detailed version here too
+                    detailed_full_path = full_path.replace("_consolidated.md", "_detailed.md")
+                    if os.path.exists(detailed_full_path):
+                        logger.info(f"Found detailed markdown file at: {detailed_full_path} (preferred over consolidated)")
+                        return detailed_full_path
+                    else:
+                        logger.info(f"Found consolidated markdown file at: {full_path}")
+                        return full_path
         
         # If result contains file info, try to construct path
         if result.get("success") and result.get("consolidated"):
@@ -151,7 +168,7 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
         if not os.path.exists(search_dir):
             continue
             
-        # Try common markdown file patterns
+        # Try common markdown file patterns, prioritizing detailed files
         possible_patterns = [
             f"{zip_name}_analysis.md",
             f"{zip_name}.md",
@@ -164,11 +181,19 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
             import glob
             matches = glob.glob(os.path.join(search_dir, pattern))
             if matches:
-                # Return the most recent match as absolute path
-                latest_file = max(matches, key=os.path.getmtime)
-                absolute_path = os.path.abspath(latest_file)
-                logger.info(f"Found markdown file at: {absolute_path}")
-                return absolute_path
+                # Prioritize detailed files over consolidated files
+                detailed_files = [f for f in matches if "_detailed.md" in f]
+                if detailed_files:
+                    latest_file = max(detailed_files, key=os.path.getmtime)
+                    absolute_path = os.path.abspath(latest_file)
+                    logger.info(f"Found detailed markdown file at: {absolute_path} (preferred)")
+                    return absolute_path
+                else:
+                    # Return the most recent match as absolute path
+                    latest_file = max(matches, key=os.path.getmtime)
+                    absolute_path = os.path.abspath(latest_file)
+                    logger.info(f"Found markdown file at: {absolute_path}")
+                    return absolute_path
     
     # If no markdown file found, raise error
     raise Exception(f"No markdown analysis file found for {zip_path}. Analysis result: {result}")

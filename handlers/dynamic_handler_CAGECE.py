@@ -35,6 +35,9 @@ except ImportError:
     }))
     sys.exit(1)
 
+# Import new state management system
+from utils.state_utils import StateManager
+
 
 def setup_logging(log_dir_path: str, company_id: str) -> logging.Logger:
     """
@@ -104,7 +107,7 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
         "debug_dir": str(downloads_dir / "debug"),
         "logs_dir": str(downloads_dir / "logs"),
         "screenshots_dir": str(downloads_dir / "debug" / "screenshots"),
-        "processed_ids_json": str(downloads_dir / f"processed_{company_id}.json"),
+        # State management now handled by StateManager
         "take_screenshots": True,
         "headless_mode": True,  # Default to headless mode for production
         "search_params": {
@@ -222,86 +225,7 @@ def setup_output_dirs(config: Dict[str, Any], logger: logging.Logger) -> Dict[st
     return output_dirs
 
 
-def load_processed_ids_json(config: Dict[str, Any], logger: logging.Logger) -> List[str]:
-    """
-    Load processed IDs from JSON file.
-    
-    Args:
-        config: Configuration dictionary with file path
-        logger: Logger instance for logging messages
-        
-    Returns:
-        List of processed tender IDs
-    """
-    processed_ids = []
-    json_path = Path(config["processed_ids_json"])
-    
-    if json_path.exists():
-        try:
-            with open(json_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                processed_ids = data.get("processed_cagece_processos", [])
-            logger.info(f"Loaded {len(processed_ids)} processed IDs from {json_path}")
-        except Exception as e:
-            logger.error(f"Error loading processed IDs from {json_path}: {e}")
-            # If the file exists but is corrupted, create a backup
-            if json_path.exists():
-                backup_path = json_path.with_suffix('.json.bak')
-                try:
-                    shutil.copy(json_path, backup_path)
-                    logger.info(f"Created backup of corrupted JSON at {backup_path}")
-                except Exception as backup_error:
-                    logger.error(f"Failed to create backup of corrupted JSON: {backup_error}")
-    else:
-        logger.info(f"Processed IDs JSON file {json_path} not found, starting fresh.")
-    
-    return processed_ids
-def save_processed_id_json(process_id: str, config: Dict[str, Any], logger: logging.Logger) -> bool:
-    """
-    Save a processed ID to the JSON file with proper structure.
-    
-    Args:
-        process_id: The ID to save
-        config: Configuration dictionary with file path
-        logger: Logger instance for logging messages
-        
-    Returns:
-        Boolean indicating success
-    """
-    json_path = Path(config["processed_ids_json"])
-    
-    # Ensure the directory exists
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-    
-    # Default structure
-    processed_data = {
-        "processed_cagece_processos": []
-    }
-    
-    # Load existing data if file exists
-    if json_path.exists():
-        try:
-            with open(json_path, 'r', encoding='utf-8') as f:
-                processed_data = json.load(f)
-                # Ensure the structure exists
-                if "processed_cagece_processos" not in processed_data:
-                    processed_data["processed_cagece_processos"] = []
-        except Exception as e:
-            logger.error(f"Error loading processed IDs from {json_path}: {e}")
-    
-    # Add the process ID if not already present
-    if process_id not in processed_data["processed_cagece_processos"]:
-        processed_data["processed_cagece_processos"].append(process_id)
-    
-    # Save back to file
-    try:
-        with open(json_path, 'w', encoding='utf-8') as f:
-            json.dump(processed_data, f, indent=2, ensure_ascii=False)
-        logger.info(f"Saved processed ID {process_id} to {json_path}")
-        return True
-    except Exception as e:
-        logger.error(f"Error saving processed ID {process_id} to {json_path}: {e}")
-        return False
+# Old state management functions removed - now using StateManager
 
 
 def safe_screenshot(page, filename_prefix: str, config: Dict[str, Any], logger: logging.Logger) -> Optional[Path]:
@@ -1395,7 +1319,7 @@ def get_search_results_count(page, config: Dict[str, Any], logger: logging.Logge
         return None
 
 
-def process_search_results(page, config: Dict[str, Any], logger: logging.Logger, processed_ids: List[str] = None) -> List[Dict[str, Any]]:
+def process_search_results(page, config: Dict[str, Any], logger: logging.Logger, state_manager: StateManager) -> List[Dict[str, Any]]:
     """
     Processes rows in the search results table.
     
@@ -1413,9 +1337,8 @@ def process_search_results(page, config: Dict[str, Any], logger: logging.Logger,
     timeouts = config["timeouts"]
     processed_tenders = []  # List to hold processed tender data
     
-    # Load processed IDs if not provided
-    if processed_ids is None:
-        processed_ids = load_processed_ids_json(config, logger)
+    # Load processed IDs from StateManager
+    processed_ids = state_manager.load_processed()
     
     # Track IDs processed in this session to prevent reprocessing within a run
     session_processed_ids = set()
@@ -1568,9 +1491,9 @@ def process_search_results(page, config: Dict[str, Any], logger: logging.Logger,
                 # Process the details page
                 successful, archive_path = process_details_page(page, process_id, config, logger)
                 
-                # Only save to JSON and increment count if processing was successful
+                # Only save to StateManager and increment count if processing was successful
                 if successful:
-                    save_processed_id_json(process_id, config, logger)
+                    state_manager.add_processed(process_id)
                     session_processed_ids.add(process_id)
                     
                     # Create tender data dictionary for return
@@ -1635,7 +1558,7 @@ def process_search_results(page, config: Dict[str, Any], logger: logging.Logger,
     return processed_tenders
 
 
-def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: logging.Logger) -> List[Dict[str, Any]]:
+def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: logging.Logger, state_manager: StateManager) -> List[Dict[str, Any]]:
     """
     Processes a single keyword search on the CAGECE portal.
     
@@ -1720,8 +1643,7 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
         safe_screenshot(page, f"{keyword}_5_search_results", config, logger)
 
         # Process search results and get tender data
-        processed_ids = load_processed_ids_json(config, logger)
-        keyword_tender_data = process_search_results(page, config, logger, processed_ids)
+        keyword_tender_data = process_search_results(page, config, logger, state_manager)
         logger.info(f"Found {len(keyword_tender_data)} new tenders for keyword '{keyword}'.")
         
         return keyword_tender_data
@@ -1753,6 +1675,9 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
     # Initialize configuration and logging
     config = get_dynamic_config(output_dir, company_id)
     logger = setup_logging(config['logs_dir'], company_id)
+    
+    # Initialize new state management system
+    state_manager = StateManager(output_dir, company_id)
     
     # Override headless mode from parameter
     config["headless_mode"] = headless_mode
@@ -1802,7 +1727,7 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
                 logger.info(f"Processing keyword: {keyword}")
                 try:
                     # Process the keyword and collect tender data
-                    tenders_for_keyword = process_single_keyword(page, keyword, config, logger)
+                    tenders_for_keyword = process_single_keyword(page, keyword, config, logger, state_manager)
                     
                     if tenders_for_keyword:
                         all_processed_tenders.extend(tenders_for_keyword)

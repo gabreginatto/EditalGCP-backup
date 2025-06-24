@@ -53,6 +53,9 @@ except ImportError:
     }))
     sys.exit(1)
 
+# Import new state management system
+from utils.state_utils import StateManager
+
 # --- Configuration ---
 DEFAULT_KEYWORDS = ["tubo", "polietileno", "PEAD", "polimero", "PAM", "hidrômetro", "medidor"]
 STATE_FILE_NAME = "processed_compesa.json"
@@ -157,34 +160,7 @@ def create_zip_archive(file_paths: List[str], output_zip_path: str, logger: logg
                 logger.error(f"Failed to remove partial zip {output_zip_path}: {rm_e}")
         return False
 
-def load_processed_state(output_dirs: Dict[str, str], logger: logging.Logger) -> Set[str]:
-    """Load the set of processed process IDs from the state file."""
-    state_file_path = os.path.join(output_dirs['state'], STATE_FILE_NAME)
-    try:
-        if os.path.exists(state_file_path):
-            with open(state_file_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                processed_set = set(data.get(STATE_KEY, []))
-                logger.info(f"Loaded {len(processed_set)} processed IDs from {state_file_path}")
-                return processed_set
-        else:
-            logger.info(f"State file not found ({state_file_path}). Starting fresh.")
-            return set()
-    except (json.JSONDecodeError, IOError, Exception) as e:
-        logger.error(f"Error loading state file {state_file_path}: {e}. Starting fresh.", exc_info=True)
-        return set()
-
-def save_processed_state(output_dirs: Dict[str, str], processed_set: Set[str], logger: logging.Logger):
-    """Save the set of processed process IDs to the state file."""
-    state_file_path = os.path.join(output_dirs['state'], STATE_FILE_NAME)
-    try:
-        processed_list = sorted([str(item) for item in processed_set])
-        data = {STATE_KEY: processed_list}
-        with open(state_file_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
-        logger.info(f"Saved {len(processed_list)} processed IDs to {state_file_path}")
-    except (IOError, TypeError, Exception) as e:
-        logger.error(f"Error saving state file {state_file_path}: {e}", exc_info=True)
+# Old state management functions removed - now using StateManager
 
 async def handle_dialog(dialog: Dialog, logger: logging.Logger):
     """Handles confirmation dialogs by accepting them."""
@@ -1220,7 +1196,7 @@ async def process_detail_popup(
     logger.info(f"--- Finished Processing Detail Popup for Process: {processo_id} | Success: {final_zip_success} ---")
     return final_zip_success, final_zip_path
 
-async def process_search_page(page: Page, context: BrowserContext, search_url: str, output_dirs: Dict[str, str], processed_state: Set[str], keywords: List[str], logger: logging.Logger) -> Tuple[Set[str], List[Dict[str, Any]]]:
+async def process_search_page(page: Page, context: BrowserContext, search_url: str, output_dirs: Dict[str, str], state_manager: StateManager, keywords: List[str], logger: logging.Logger) -> Tuple[Set[str], List[Dict[str, Any]]]:
     """
     Processes the main listing page, filters by keywords, and triggers detail popup processing.
     
@@ -1320,8 +1296,8 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
                     # Clean up the object text to use as filename
                     objeto_clean = clean_filename(item_text, max_length=60)
                     
-                    # Check if already processed
-                    if processo_id in processed_state:
+                    # Check if already processed using StateManager
+                    if state_manager.is_processed(processo_id):
                         logger.debug(f"Process {processo_id} already processed (from state file). Skipping.")
                         continue
                     if processo_id in newly_processed_in_this_run:
@@ -1467,11 +1443,18 @@ async def _async_run_handler(company_id: str, output_dir: str, keywords: List[st
         # Setup output directories
         output_dirs = setup_output_dirs(output_dir, logger)
         
-        # Load previously processed IDs
-        processed_state = load_processed_state(output_dirs, logger)
+        # Initialize new state management system
+        state_manager = StateManager(output_dir, company_id)
+        processed_state = state_manager.load_processed()
 
         # Initialize Playwright
         playwright = await async_playwright().start()
+        
+        # Detect if running in Docker and override headless setting
+        if os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv'):
+            headless = True
+            logger.info("Detected Docker environment, forcing headless=True")
+        
         logger.info(f"Starting browser with headless={headless}")
         
         browser = await playwright.chromium.launch(
@@ -1493,13 +1476,14 @@ async def _async_run_handler(company_id: str, output_dir: str, keywords: List[st
         # Process the main search page
         search_url = "https://portalscl.compesa.com.br:8743/webrunstudio/form.jsp?sys=SCL&action=openform&formID=7&align=0&mode=-1&goto=-1&filter=&scrolling=yes"
         newly_processed, tenders_data = await process_search_page(
-            page, context, search_url, output_dirs, processed_state, keywords, logger
+            page, context, search_url, output_dirs, state_manager, keywords, logger
         )
         
-        # Update processed items state if we found anything new
+        # Update processed items state if we found anything new  
         if newly_processed:
-            updated_state = processed_state.union(newly_processed)
-            save_processed_state(output_dirs, updated_state, logger)
+            # Add all newly processed items to state manager
+            for item_id in newly_processed:
+                state_manager.add_processed(item_id)
             logger.info(f"Successfully processed {len(newly_processed)} new tender(s).")
             success = True
             processed_tenders = tenders_data

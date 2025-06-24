@@ -50,6 +50,9 @@ except ImportError:
     }))
     sys.exit(1)
 
+# Import new state management system
+from utils.state_utils import StateManager
+
 # Logger will be configured by setup_logging() called within run_handler.
 logger = logging.getLogger("SaneparHandler") # Placeholder, will be reconfigured
 
@@ -88,45 +91,7 @@ ARCHIVE_SUBDIR_NAME = "archives" # Name of the archive subdirectory within outpu
 PROCESSED_FILE_NAME = "processed_sanepar.json" # Name of the state file within output_dir
 BASE_URL = "https://licitacoes.sanepar.com.br/"
 # --- Processed State Management ---
-def load_processed(processed_file_path: str) -> Set[str]:
-    """Loads the set of processed item identifiers from the state file."""
-    if not os.path.exists(processed_file_path):
-        try:
-            # Ensure parent directory exists
-            os.makedirs(os.path.dirname(processed_file_path), exist_ok=True)
-            with open(processed_file_path, 'w', encoding='utf-8') as f:
-                json.dump([], f)
-            logger.info(f"Initialized new processed items file: {processed_file_path}")
-        except OSError as e:
-            logger.error(f"OSError creating processed items file {processed_file_path}: {e}")
-            return set() # Return empty if directory creation fails
-        except Exception as e:
-            logger.error(f"Failed to create or initialize processed items file {processed_file_path}: {e}")
-            return set() # Return empty if creation fails
-        return set()
-    try:
-        with open(processed_file_path, 'r', encoding='utf-8') as f:
-            return set(json.load(f))
-    except FileNotFoundError:
-        logger.warning(f"Processed items file not found {processed_file_path}, treating as empty. Will create on save.")
-        return set()
-    except json.JSONDecodeError as e:
-        logger.error(f"Error decoding JSON from processed items file {processed_file_path}: {e}. Treating as empty.")
-        # Optionally, attempt to re-initialize or backup the corrupted file here
-        return set()
-    except Exception as e:
-        logger.error(f"Unexpected error loading processed items file {processed_file_path}: {e}")
-        return set()
-
-def save_processed(processed_set: Set[str], processed_file_path: str):
-    """Saves the set of processed item identifiers to the state file."""
-    try:
-        os.makedirs(os.path.dirname(processed_file_path), exist_ok=True)
-        with open(processed_file_path, 'w', encoding='utf-8') as f:
-            json.dump(sorted(list(processed_set)), f, indent=2)
-        logger.debug(f"Saved {len(processed_set)} items to processed file: {processed_file_path}")
-    except Exception as e:
-        logger.error(f"Failed to save processed items to file {processed_file_path}: {e}")
+# Old state management functions removed - now using StateManager
 
 # --- Helper Functions ---
 def setup_output_dirs(base_dir):
@@ -520,7 +485,7 @@ async def process_detail_page(page: Page, context: BrowserContext, tender_data_f
     return processed_tender_data
 
 async def process_search_page(page: Page, context: BrowserContext, search_url: str, 
-                              output_dirs: Dict[str, str], processed_state: Set[str], 
+                              output_dirs: Dict[str, str], state_manager: StateManager, 
                               keywords: List[str]) -> Tuple[Set[str], List[Dict]]:
     """Processes the main listing page, filters by keywords, and triggers detail page processing."""
     newly_processed_in_this_run: Set[str] = set()
@@ -597,8 +562,8 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
                     # Use the already extracted objeto_text for cleaning, ensure it's the full description
                     objeto_clean = clean_filename(objeto_text.strip(), max_length=150) # Increased max_length for more context
                     
-                    # State Check
-                    if processo_num_id in processed_state:
+                    # State Check using StateManager
+                    if state_manager.is_processed(processo_num_id):
                         logger.info(f"Row {i}: Process {processo_num_clean} (ID: {processo_num_id}) already processed (from state file). Skipping.")
                         continue # Skip to next row in the main loop
                     if processo_num_id in newly_processed_in_this_run:
@@ -710,8 +675,9 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
         output_dir_abs = os.path.abspath(output_dir)
         output_dirs = setup_output_dirs(output_dir_abs)
         
-        processed_file_path = os.path.join(output_dir_abs, PROCESSED_FILE_NAME)
-        processed_state = load_processed(processed_file_path)
+        # Initialize new state management system
+        state_manager = StateManager(output_dir_abs, company_id)
+        processed_state = state_manager.load_processed()
 
         playwright = await async_playwright().start()
         
@@ -737,7 +703,7 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
 
         # Process the search page for relevant items
         newly_processed_ids, detailed_tenders = await process_search_page(
-            page, context, search_url_to_use, output_dirs, processed_state, keywords
+            page, context, search_url_to_use, output_dirs, state_manager, keywords
         )
         
         # Convert the detailed tender data to the format expected by the framework
@@ -767,8 +733,9 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
 
         processed_new_items_count = len(newly_processed_ids)
         if newly_processed_ids:
-            updated_state = processed_state.union(newly_processed_ids)
-            save_processed(updated_state, processed_file_path)
+            # Add all newly processed items to state manager
+            for item_id in newly_processed_ids:
+                state_manager.add_processed(item_id)
             overall_success = True # Considered success if we processed *something* new
         elif not newly_processed_ids and processed_state:
              logger.info(f"No new processes matching keywords found on {search_url_to_use} in this run.")

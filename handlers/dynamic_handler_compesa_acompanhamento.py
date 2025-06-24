@@ -62,6 +62,9 @@ except ImportError:
     }))
     sys.exit(1)
 
+# Import new state management system
+from utils.state_utils import StateManager
+
 class PolimeroSearchDownloader:
     """Handles searching for keyword biddings and downloads relevant documents from 2025 entries."""
 
@@ -82,6 +85,9 @@ class PolimeroSearchDownloader:
         self.archives_dir = os.path.join(output_dir, "archives")
         self.processed_file = os.path.join(output_dir, f"processed_{company_id.lower()}.json")
         self._setup_directories()
+        
+        # Initialize new state management system
+        self.state_manager = StateManager(output_dir, company_id)
 
         # Set up logging
         self._setup_logging()
@@ -135,37 +141,7 @@ class PolimeroSearchDownloader:
                 print(f"Error creating directories: {e}", file=sys.stderr)
                 traceback.print_exc()
 
-    def _load_processed(self) -> Set[str]:
-        """Loads the set of already processed licitacao codes."""
-        try:
-            if os.path.exists(self.processed_file):
-                with open(self.processed_file, 'r') as f:
-                    data = json.load(f)
-                    # Add basic validation
-                    processed_list = data.get("processed_compesa_processos", [])
-                    if isinstance(processed_list, list):
-                        logging.info(f"Loaded {len(processed_list)} processed codes from {self.processed_file}")
-                        return set(processed_list)
-                    else:
-                        logging.warning(f"Invalid format in {self.processed_file}, expected a list. Starting fresh.")
-                        return set()
-            else:
-                logging.info(f"Processed file not found ({self.processed_file}), starting fresh.")
-                return set()
-        except (json.JSONDecodeError, IOError) as e:
-            logging.error(f"Error loading processed file {self.processed_file}: {e}. Starting fresh.")
-            return set()
-
-    def _save_processed(self, processed_set: Set[str]) -> None:
-        """Saves the set of processed licitacao codes to the JSON file."""
-        try:
-            os.makedirs(os.path.dirname(self.processed_file), exist_ok=True)
-            with open(self.processed_file, 'w') as f:
-                sorted_list = sorted(list(processed_set))
-                json.dump({"processed_compesa_processos": sorted_list}, f, indent=2)
-            logging.info(f"Saved {len(processed_set)} processed codes to {self.processed_file}")
-        except IOError as e:
-            logging.error(f"Error saving processed file {self.processed_file}: {e}")
+    # Old state management methods removed - now using StateManager
 
     async def setup_playwright(self):
         """Initialize Playwright browser."""
@@ -176,9 +152,11 @@ class PolimeroSearchDownloader:
             logging.info("Playwright instance started successfully")
 
             # Launch browser
+            # Detect if running in Docker
+            headless = os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
             browser = await playwright.chromium.launch(
-                headless=False,  # Set to False for visual debugging
-                slow_mo=250
+                headless=headless,
+                slow_mo=250 if not headless else 0
             )
             logging.info("Browser launched successfully")
 
@@ -362,8 +340,8 @@ class PolimeroSearchDownloader:
                              logging.warning(f"Skipping row {i+1} due to missing licitacao code after extraction attempt.")
                              continue
                              
-                        # Skip if already processed
-                        if licitacao_code in processed_codes:
+                        # Skip if already processed using StateManager
+                        if self.state_manager.is_processed(licitacao_code):
                             logging.info(f"Skipping already processed licitacao: {licitacao_code}")
                             continue
 
@@ -478,8 +456,8 @@ class PolimeroSearchDownloader:
                             download_successful = True
                             download_path = temp_download_path
                             
-                            # Add to processed list
-                            processed_codes.add(licitacao_code)
+                            # Add to processed list using StateManager
+                            self.state_manager.add_processed(licitacao_code)
                             
                             # Add tender information to results
                             processed_tenders.append({
@@ -524,7 +502,7 @@ class PolimeroSearchDownloader:
             List of dictionaries with processed tender information
         """
         all_processed_tenders = []
-        processed_codes = self._load_processed()
+        processed_codes = self.state_manager.load_processed()
         
         try:
             playwright, browser, context, page = await self.setup_playwright()
@@ -534,8 +512,7 @@ class PolimeroSearchDownloader:
                     keyword_results = await self.process_keyword(keyword, context, page, processed_codes)
                     all_processed_tenders.extend(keyword_results)
                     
-                    # Save processed state after each keyword
-                    self._save_processed(processed_codes)
+                    # State is automatically saved by StateManager.add_processed() during processing
             finally:
                 if browser:
                     await self.teardown_playwright(browser, playwright)

@@ -31,47 +31,28 @@ def get_company_config(company_id: str) -> dict | None:
         logger.warning(f"Unsupported base company: {base_company} from company_id: {company_id}. Supported: {SUPPORTED_COMPANIES}")
         return None
     
-    # Company-specific keywords (including keyword-specific variants)
-    keywords_map = {
-        # COPASA variants
-        "COPASA-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
-        "COPASA-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
-        "COPASA-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
-        
-        # SANEPAR variants
-        "SANEPAR-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
-        "SANEPAR-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
-        "SANEPAR-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
-        
-        # SANEAGO variants
-        "SANEAGO-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
-        "SANEAGO-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
-        "SANEAGO-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
-        
-        # COMPESA variants
-        "COMPESA-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
-        "COMPESA-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
-        "COMPESA-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
-        
-        # CAGECE variants
-        "CAGECE-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
-        "CAGECE-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
-        "CAGECE-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
-        
-        # CESAN variants
-        "CESAN-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
-        "CESAN-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
-        "CESAN-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
-        
-        # Default keywords for fallback
+    # Define keywords by type (much cleaner than repeating for each company)
+    KEYWORD_TYPES = {
+        "TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
+        "MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
+        "POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
         "DEFAULT": ["edital", "licitacao"]
     }
+    
+    # Extract keyword type from company_id (e.g., "COPASA-TUBOS" -> "TUBOS")
+    def get_keyword_type(company_id_with_type):
+        if '-' in company_id_with_type:
+            return company_id_with_type.split('-')[1]
+        return "DEFAULT"
+    
+    keyword_type = get_keyword_type(company_id)
+    keywords = KEYWORD_TYPES.get(keyword_type, KEYWORD_TYPES["DEFAULT"])
     
     # Load configuration from environment variables using base company
     config = {
         "notion_database_id": os.getenv(f"{base_company}_NOTION_DB_ID"),
         "gdrive_folder_id": os.getenv(f"{base_company}_GDRIVE_FOLDER_ID"),
-        "handler_keywords": keywords_map.get(company_id, keywords_map.get(base_company, keywords_map["DEFAULT"]))
+        "handler_keywords": keywords
     }
     
     # Validate required fields

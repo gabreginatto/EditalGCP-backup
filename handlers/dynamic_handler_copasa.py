@@ -31,6 +31,9 @@ from playwright.async_api import (
     Locator,
 )
 
+# Import new state management system
+from utils.state_utils import StateManager
+
 # Disable insecure request warnings
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -144,24 +147,7 @@ def clean_filename(filename: str, max_length: int = 100) -> str:
         return f"cleaned_empty_{int(time.time())}"
     return filename
 
-def load_processed_state(output_dirs: Dict[str, Path], company_id: str) -> Set[str]:
-    """Load the set of processed process numbers from the state file."""
-    state_file_name = STATE_FILE_NAME_TEMPLATE.format(company_id)
-    state_file_path = output_dirs['state'] / state_file_name
-    try:
-        if state_file_path.exists():
-            with open(state_file_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                processed_list = data.get('processed_copasa_processos', [])
-                processed_set = set(item for item in processed_list if item is not None)
-                logger.info(f"Loaded {len(processed_set)} processed IDs from {state_file_path}")
-                return processed_set
-        else:
-            logger.info(f"State file not found ({state_file_path}). Starting fresh.")
-            return set()
-    except (json.JSONDecodeError, IOError, Exception) as e:
-        logger.error(f"Error loading state file {state_file_path}: {e}. Starting fresh.", exc_info=True)
-        return set()
+# Old state management functions removed - now using StateManager
 
 def create_zip_archive(file_paths: List[str], output_zip_path: Path) -> bool:
     """Create a ZIP archive containing multiple files."""
@@ -551,18 +537,7 @@ async def process_anexos_only(
         logger_instance.info(f"📋 ANEXOS-ONLY PROCESSING COMPLETE for {processo_num_clean}")
         logger_instance.info(f"🔒 GUARANTEE: No files processed from other tabs")
 
-def save_processed_state(output_dirs: Dict[str, Path], processed_set: Set[str], company_id: str) -> None:
-    """Save the set of processed process numbers to the state file."""
-    state_file_name = STATE_FILE_NAME_TEMPLATE.format(company_id)
-    state_file_path = output_dirs['state'] / state_file_name
-    try:
-        valid_processed_items = [item for item in list(processed_set) if item is not None]
-        data = {'processed_copasa_processos': sorted(valid_processed_items)}
-        with open(state_file_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
-        logger.info(f"Saved {len(processed_set)} processed IDs to {state_file_path}")
-    except (IOError, Exception) as e:
-        logger.error(f"Error saving state file {state_file_path}: {e}", exc_info=True)
+# Old save_processed_state function removed - now using StateManager
 
 async def _extract_cell_text(cell_locator: Locator, logger_instance: logging.Logger) -> str:
     """Extract text content from a table cell, handling potential inner elements."""
@@ -602,7 +577,7 @@ async def process_search_page_with_integrated_clicking(
     context: BrowserContext,
     search_url: str,
     output_dirs: Dict[str, Path],
-    processed_state: Set[str],
+    state_manager: StateManager,
     keywords: List[str],
     logger_instance: logging.Logger
 ) -> List[Dict]:
@@ -614,7 +589,8 @@ async def process_search_page_with_integrated_clicking(
 
     logger_instance.info(f"🔧 FIXED: Processing search results page: {search_url}")
     logger_instance.info(f"🔑 FIXED: Keywords being used: {keywords}")
-    logger_instance.info(f"🔑 FIXED: Already processed count: {len(processed_state)}")
+    processed_count = len(state_manager.load_processed())
+    logger_instance.info(f"🔑 FIXED: Already processed count: {processed_count}")
     
     try:
         await page.goto(search_url, wait_until="networkidle", timeout=120000)
@@ -712,8 +688,8 @@ async def process_search_page_with_integrated_clicking(
                         logger_instance.debug(f"❌ FILTERED OUT (Empty process): '{processo_num_text}'")
                         continue
                     
-                    # Check if already processed
-                    if processo_num_clean in processed_state:
+                    # Check if already processed using StateManager
+                    if state_manager.is_processed(processo_num_clean):
                         logger_instance.debug(f"❌ FILTERED OUT (Already processed): {processo_num_clean}")
                         continue
 
@@ -803,7 +779,7 @@ async def process_search_page_with_integrated_clicking(
                                     
                                     if success_detail and tender_data.get("downloaded_zip_path"):
                                         processed_tenders.append(tender_data)
-                                        processed_state.add(processo_num_clean)
+                                        state_manager.add_processed(processo_num_clean)
                                         new_qualifying_found_this_scroll += 1
                                         logger_instance.info(f"✅ Successfully processed: {processo_num_clean}")
                                     else:
@@ -884,8 +860,9 @@ async def handle_copasa_download_fixed(
         # Set up output directories
         output_dirs = setup_output_dirs(output_dir, company_id)
         
-        # Load previously processed items
-        processed_state = load_processed_state(output_dirs, company_id)
+        # Initialize new state management system
+        state_manager = StateManager(output_dir, company_id)
+        processed_state = state_manager.load_processed()
         
         # Log the keywords being used
         logger.info(f"🔑 FIXED: STARTING WITH KEYWORDS: {keywords if keywords else 'None provided'}")
@@ -916,7 +893,7 @@ async def handle_copasa_download_fixed(
             context=context,
             search_url=target_url,
             output_dirs=output_dirs,
-            processed_state=processed_state,
+            state_manager=state_manager,
             keywords=keywords,
             logger_instance=logger
         )
@@ -925,15 +902,11 @@ async def handle_copasa_download_fixed(
         for tender in processed_tenders:
             logger.info(f"  - {tender['tender_id']}: {tender['title'][:100]}...")
         
-        # Save processed state
+        # State is automatically saved by StateManager.add_processed() during processing
         if processed_tenders:
-            processed_ids = {tender['tender_id'] for tender in processed_tenders}
-            processed_state.update(processed_ids)
-            save_processed_state(output_dirs, processed_state, company_id)
-            logger.info(f"🎉 Successfully processed {len(processed_tenders)} tenders and saved state")
+            logger.info(f"🎉 Successfully processed {len(processed_tenders)} tenders (state auto-saved)")
         else:
-            logger.warning(f"🔧 FIXED: No tenders processed - saving current state")
-            save_processed_state(output_dirs, processed_state, company_id)
+            logger.warning(f"🔧 FIXED: No tenders processed")
         
     except Exception as e:
         error_message = f"Critical error in fixed handler: {e}"

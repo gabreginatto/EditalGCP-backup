@@ -43,6 +43,9 @@ except ImportError:
     }))
     sys.exit(1)
 
+# Import new state management system
+from utils.state_utils import StateManager
+
 # --- Constants ---
 HANDLER_NAME = "SANEAGOHandler"
 DEFAULT_TARGET_URL = "https://www.saneago.com.br/#/fornecedores"
@@ -118,32 +121,7 @@ def setup_output_dirs(base_output_dir: str, current_logger: logging.Logger) -> D
                 raise
     return output_dirs_map
 
-# --- State Management ---
-def load_processed_list(processed_file_path: Path, current_logger: logging.Logger) -> List[str]:
-    """Load the list of processed processo numbers from the state file."""
-    try:
-        if processed_file_path.exists():
-            with open(processed_file_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                processed_list = data if isinstance(data, list) else []
-                current_logger.info(f"Loaded {len(processed_list)} processed items from {processed_file_path}")
-                return processed_list
-        else:
-            current_logger.info(f"State file not found ({processed_file_path}). Starting fresh.")
-            return []
-    except (json.JSONDecodeError, IOError, Exception) as e:
-        current_logger.error(f"Error loading state file {processed_file_path}: {e}. Starting fresh.")
-        return []
-
-def save_processed_list(processed_file_path: Path, processed_list: List[str], current_logger: logging.Logger) -> None:
-    """Save the list of processed processo numbers to the state file."""
-    try:
-        processed_file_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(processed_file_path, 'w', encoding='utf-8') as f:
-            json.dump(processed_list, f, indent=2, ensure_ascii=False)
-        current_logger.info(f"Saved {len(processed_list)} processed items to {processed_file_path}")
-    except (IOError, Exception) as e:
-        current_logger.error(f"Error saving state file {processed_file_path}: {e}")
+# Old state management functions removed - now using StateManager
 
 # --- Helper Functions ---
 def clean_filename(filename: str) -> str:
@@ -315,13 +293,14 @@ async def process_keyword_search(
     context: BrowserContext, 
     keyword: str, 
     output_dirs: Dict[str, Path],
-    processed_list: List[str],
+    state_manager: StateManager,
     current_logger: logging.Logger
 ) -> List[Dict[str, str]]:
     """
     Process a single keyword search and return list of processed tenders.
     """
     processed_tenders = []
+    processed_list = list(state_manager.load_processed())  # Local copy for efficiency
     current_logger.info(f"===== Starting processing for keyword: '{keyword}' =====")
     
     try:
@@ -519,8 +498,9 @@ async def process_keyword_search(
                                 except Exception as del_error:
                                     current_logger.warning(f"Could not delete original file: {del_error}")
                             
-                            # Add to processed list
+                            # Add to processed list using StateManager
                             if processo_number not in processed_list:
+                                state_manager.add_processed(processo_number)
                                 processed_list.append(processo_number)
                             
                             # Add to processed tenders for return
@@ -539,6 +519,7 @@ async def process_keyword_search(
                     elif file_count == 0:
                         current_logger.info(f"  No files found for {processo_number}, marking as processed anyway.")
                         if processo_number not in processed_list:
+                            state_manager.add_processed(processo_number)
                             processed_list.append(processo_number)
 
                 except Exception as link_processing_error:
@@ -569,7 +550,7 @@ async def _run_handler_async(
     company_id: str,
     output_dirs: Dict[str, Path],
     keywords: List[str],
-    processed_file_path: Path,
+    state_manager: StateManager,
     current_logger: logging.Logger,
     headless: bool = True
 ) -> Tuple[bool, List[Dict[str, str]], Optional[str]]:
@@ -582,8 +563,8 @@ async def _run_handler_async(
     error_message = None
     
     try:
-        # Load processed list
-        processed_list = load_processed_list(processed_file_path, current_logger)
+        # Load processed list from StateManager
+        processed_list = list(state_manager.load_processed())
         current_logger.info(f"Loaded {len(processed_list)} previously processed items.")
         
         # Initialize Playwright
@@ -614,12 +595,11 @@ async def _run_handler_async(
                         await page.wait_for_timeout(1000)  # Brief pause to ensure clean state
                     
                     keyword_tenders = await process_keyword_search(
-                        page, context, keyword, output_dirs, processed_list, current_logger
+                        page, context, keyword, output_dirs, state_manager, current_logger
                     )
                     all_processed_tenders.extend(keyword_tenders)
                     
-                    # Save processed list after each keyword
-                    save_processed_list(processed_file_path, processed_list, current_logger)
+                    # State is automatically saved by StateManager.add_processed() during processing
                     
                     # Brief pause between keywords (except for the last one)
                     if i < len(keywords) - 1:
@@ -680,9 +660,8 @@ def run_handler(
         # Set up output directories
         output_dirs = setup_output_dirs(output_dir, logger)
         
-        # Set up state file
-        state_file_name = STATE_FILE_NAME_TEMPLATE.format(company_id.lower())
-        processed_file_path = output_dirs['base'] / state_file_name
+        # Initialize new state management system
+        state_manager = StateManager(output_dir, company_id)
         
         # Run the async handler and get results
         success, processed_tenders, error_message = asyncio.run(
@@ -690,7 +669,7 @@ def run_handler(
                 company_id=company_id,
                 output_dirs=output_dirs,
                 keywords=keywords,
-                processed_file_path=processed_file_path,
+                state_manager=state_manager,
                 current_logger=logger,
                 headless=True  # Headless is now an internal default
             )

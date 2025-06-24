@@ -34,6 +34,9 @@ except ImportError:
     HAS_PLAYWRIGHT = False
     logging.error("Playwright libraries not installed. Install with 'pip install playwright' and 'playwright install'")
 
+# Import new state management system
+from utils.state_utils import StateManager
+
 # --- Constants and Configuration ---
 HANDLER_NAME = "CESANHandler"
 SEARCH_URL = "https://compras.cesan.com.br/consultarLicitacao.php"
@@ -99,30 +102,7 @@ def setup_directories(output_dir: str, logger: logging.Logger) -> Dict[str, Path
     
     return dirs
 
-def load_processed_items(state_file_path: Path, logger: logging.Logger) -> List[str]:
-    """Load the list of already processed items from state file."""
-    try:
-        if state_file_path.exists():
-            with open(state_file_path, 'r', encoding='utf-8') as f:
-                return json.load(f)  # Should be a list of strings
-        else:
-            logger.info(f"State file not found: {state_file_path}. Starting fresh.")
-            return []
-    except Exception as e:
-        logger.error(f"Error loading state file {state_file_path}: {e}")
-        return []  # Start fresh if error reading
-
-def save_processed_items(state_file_path: Path, items_list: List[str], logger: logging.Logger) -> bool:
-    """Save the list of processed items to state file."""
-    try:
-        state_file_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(state_file_path, 'w', encoding='utf-8') as f:
-            json.dump(items_list, f, indent=2, ensure_ascii=False)
-        logger.debug(f"Saved {len(items_list)} processed items to state file")
-        return True
-    except Exception as e:
-        logger.error(f"Error saving state file {state_file_path}: {e}")
-        return False
+# Old state management functions removed - now using StateManager
 
 def sanitize_processo(processo: str) -> str:
     """Clean processo ID for use in filenames."""
@@ -135,7 +115,7 @@ async def _run_handler_async(
     company_id: str,
     output_dirs: Dict[str, Path],
     keywords: List[str],
-    state_file_path: Path,
+    state_manager: StateManager,
     logger: logging.Logger
 ) -> Tuple[bool, List[Dict[str, str]], Optional[str]]:
     """
@@ -151,7 +131,7 @@ async def _run_handler_async(
         return False, [], "Playwright libraries not installed"
     
     browser = None
-    processed_list = load_processed_items(state_file_path, logger)
+    processed_list = state_manager.load_processed()
     processed_tenders = []
     overall_success = True
     error_message = None
@@ -161,9 +141,11 @@ async def _run_handler_async(
             try:
                 # Initialize browser
                 logger.info("Initializing browser...")
+                # Detect if running in Docker
+                headless = os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
                 browser = await playwright.chromium.launch(
-                    headless=False,  # Set to False for debugging
-                    args=['--start-maximized']
+                    headless=headless,
+                    args=['--start-maximized'] if not headless else []
                 )
                 context = await browser.new_context(
                     viewport=None,  # Full viewport
@@ -408,8 +390,9 @@ async def _run_handler_async(
                                     except Exception as delete_err:
                                         logger.warning(f"Could not remove temp file {file_path}: {delete_err}")
                                 
-                                # Add to processed list and tracking
-                                processed_list.append(processo)
+                                # Add to processed list using StateManager
+                                state_manager.add_processed(processo)
+                                processed_list.add(processo)
                                 newly_processed_count += 1
                                 newly_processed_items.append(processo)
                                 
@@ -435,8 +418,7 @@ async def _run_handler_async(
                         licitacao_success = False
                     
                     finally:
-                        # Save state after each process
-                        save_processed_items(state_file_path, processed_list, logger)
+                        # State is automatically saved by StateManager.add_processed() during processing
                         
                         # Try to return to search page
                         try:
@@ -500,6 +482,9 @@ def run_handler(
     log_dir = os.path.join(output_dir, "logs")
     logger = setup_logging(log_dir, company_id)
     
+    # Initialize new state management system
+    state_manager = StateManager(output_dir, company_id)
+    
     logger.info(f"=== Starting CESAN Handler (Company ID: {company_id}) ===")
     logger.info(f"Output directory: {output_dir}")
     logger.info(f"Keywords: {keywords}")
@@ -526,10 +511,6 @@ def run_handler(
         # Set up directories
         output_dirs = setup_directories(output_dir, logger)
         
-        # Set up state file
-        state_file_name = STATE_FILE_NAME.format(company_id.lower())
-        state_file_path = output_dirs['base'] / state_file_name
-        
         # Use asyncio to run the async handler
         try:
             # Run the async handler and get results
@@ -538,7 +519,7 @@ def run_handler(
                     company_id=company_id,
                     output_dirs=output_dirs,
                     keywords=keywords,
-                    state_file_path=state_file_path,
+                    state_manager=state_manager,
                     logger=logger
                 )
             )
@@ -558,7 +539,7 @@ def run_handler(
                         company_id=company_id,
                         output_dirs=output_dirs,
                         keywords=keywords,
-                        state_file_path=state_file_path,
+                        state_manager=state_manager,
                         logger=logger
                     )
                 )

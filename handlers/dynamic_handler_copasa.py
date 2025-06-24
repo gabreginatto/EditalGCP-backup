@@ -720,7 +720,19 @@ async def process_search_page_with_integrated_clicking(
                     # KEYWORD CHECKING
                     if keywords:
                         objeto_text_lower = objeto_text.lower()
-                        matched_keywords = [kw for kw in keywords if kw.lower() in objeto_text_lower]
+                        matched_keywords = []
+                        for kw in keywords:
+                            # Check if keyword uses word boundary (regex pattern)
+                            if kw.startswith("\\b") and kw.endswith("\\b"):
+                                # Use regex for word boundary matching
+                                pattern = kw.lower()
+                                if re.search(pattern, objeto_text_lower):
+                                    matched_keywords.append(kw)
+                            else:
+                                # Use simple substring matching for other keywords
+                                if kw.lower() in objeto_text_lower:
+                                    matched_keywords.append(kw)
+                        
                         if not matched_keywords:
                             logger_instance.debug(f"❌ FILTERED OUT (No keyword match): {processo_num_clean} - '{objeto_text[:50]}...'")
                             continue
@@ -987,7 +999,7 @@ def run_handler(
     
     # Ensure we have some default keywords if none provided
     if not keywords:
-        keywords = ['medidores', 'polimero', 'hidrômetro', 'tubo', 'tubos', 'polietileno', 'PEAD']
+        keywords = ['medidores', 'polímero', 'hidrômetro', 'tubo', 'tubos', 'polietileno', 'PEAD']
         basic_logger.warning(f"⚠️ No keywords provided, using defaults: {keywords}")
     
     try:
@@ -1049,7 +1061,7 @@ if __name__ == "__main__":
     parser.add_argument(
         '--keywords',
         nargs='+',
-        default=['medidores', 'polimero', 'hidrômetro', 'tubo', 'tubos', 'polietileno', 'PEAD'],
+        default=['medidores', 'polímero', 'hidrômetro', 'tubo', 'tubos', 'polietileno', 'PEAD'],
         help='Keywords to filter processes by (space-separated)'
     )
     

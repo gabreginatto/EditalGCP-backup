@@ -33,11 +33,37 @@ def get_company_config(company_id: str) -> dict | None:
     
     # Company-specific keywords (including keyword-specific variants)
     keywords_map = {
-        "COPASA": ["medidor", "hidrômetro", "polímero", "polietileno", "PEAD", "PAM"],
+        # COPASA variants
         "COPASA-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
-        "COPASA-MEDIDORES": ["medidor", "hidrômetro"],
-        "COPASA-POLIMEROS": ["polímero", "PAM"],
-        # Default keywords for other companies
+        "COPASA-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
+        "COPASA-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
+        
+        # SANEPAR variants
+        "SANEPAR-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
+        "SANEPAR-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
+        "SANEPAR-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
+        
+        # SANEAGO variants
+        "SANEAGO-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
+        "SANEAGO-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
+        "SANEAGO-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
+        
+        # COMPESA variants
+        "COMPESA-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
+        "COMPESA-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
+        "COMPESA-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
+        
+        # CAGECE variants
+        "CAGECE-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
+        "CAGECE-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
+        "CAGECE-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
+        
+        # CESAN variants
+        "CESAN-TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
+        "CESAN-MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
+        "CESAN-POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
+        
+        # Default keywords for fallback
         "DEFAULT": ["edital", "licitacao"]
     }
     

@@ -715,8 +715,8 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
 
         playwright = await async_playwright().start()
         
-        # Always run non-headless for this ASP.NET site initially for easier debugging
-        headless = False
+        # Detect if running in Docker and use headless mode accordingly
+        headless = os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
         logger.info(f"Starting browser with headless={headless}")
         browser = await playwright.chromium.launch(
             headless=headless,

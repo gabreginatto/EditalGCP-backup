@@ -73,30 +73,7 @@ def create_company_webhook(company_id: str):
     company_webhook.__name__ = f'{company_id.lower()}_webhook'
     return company_webhook
 
-# Register company-specific webhooks
-@app.route('/webhook/copasa', methods=['POST'])
-def copasa_webhook():
-    return create_company_webhook('COPASA')()
-
-@app.route('/webhook/sanepar', methods=['POST'])
-def sanepar_webhook():
-    return create_company_webhook('SANEPAR')()
-
-@app.route('/webhook/saneago', methods=['POST'])
-def saneago_webhook():
-    return create_company_webhook('SANEAGO')()
-
-@app.route('/webhook/compesa', methods=['POST'])
-def compesa_webhook():
-    return create_company_webhook('COMPESA')()
-
-@app.route('/webhook/cagece', methods=['POST'])
-def cagece_webhook():
-    return create_company_webhook('CAGECE')()
-
-@app.route('/webhook/cesan', methods=['POST'])
-def cesan_webhook():
-    return create_company_webhook('CESAN')()
+# Register keyword-specific webhooks for all companies
 
 # COPASA keyword-specific webhooks
 @app.route('/webhook/copasa-tubos', methods=['POST'])
@@ -110,6 +87,71 @@ def copasa_medidores_webhook():
 @app.route('/webhook/copasa-polimeros', methods=['POST'])
 def copasa_polimeros_webhook():
     return create_company_webhook('COPASA-POLIMEROS')()
+
+# SANEPAR keyword-specific webhooks
+@app.route('/webhook/sanepar-tubos', methods=['POST'])
+def sanepar_tubos_webhook():
+    return create_company_webhook('SANEPAR-TUBOS')()
+
+@app.route('/webhook/sanepar-medidores', methods=['POST'])
+def sanepar_medidores_webhook():
+    return create_company_webhook('SANEPAR-MEDIDORES')()
+
+@app.route('/webhook/sanepar-polimeros', methods=['POST'])
+def sanepar_polimeros_webhook():
+    return create_company_webhook('SANEPAR-POLIMEROS')()
+
+# SANEAGO keyword-specific webhooks
+@app.route('/webhook/saneago-tubos', methods=['POST'])
+def saneago_tubos_webhook():
+    return create_company_webhook('SANEAGO-TUBOS')()
+
+@app.route('/webhook/saneago-medidores', methods=['POST'])
+def saneago_medidores_webhook():
+    return create_company_webhook('SANEAGO-MEDIDORES')()
+
+@app.route('/webhook/saneago-polimeros', methods=['POST'])
+def saneago_polimeros_webhook():
+    return create_company_webhook('SANEAGO-POLIMEROS')()
+
+# COMPESA keyword-specific webhooks
+@app.route('/webhook/compesa-tubos', methods=['POST'])
+def compesa_tubos_webhook():
+    return create_company_webhook('COMPESA-TUBOS')()
+
+@app.route('/webhook/compesa-medidores', methods=['POST'])
+def compesa_medidores_webhook():
+    return create_company_webhook('COMPESA-MEDIDORES')()
+
+@app.route('/webhook/compesa-polimeros', methods=['POST'])
+def compesa_polimeros_webhook():
+    return create_company_webhook('COMPESA-POLIMEROS')()
+
+# CAGECE keyword-specific webhooks
+@app.route('/webhook/cagece-tubos', methods=['POST'])
+def cagece_tubos_webhook():
+    return create_company_webhook('CAGECE-TUBOS')()
+
+@app.route('/webhook/cagece-medidores', methods=['POST'])
+def cagece_medidores_webhook():
+    return create_company_webhook('CAGECE-MEDIDORES')()
+
+@app.route('/webhook/cagece-polimeros', methods=['POST'])
+def cagece_polimeros_webhook():
+    return create_company_webhook('CAGECE-POLIMEROS')()
+
+# CESAN keyword-specific webhooks
+@app.route('/webhook/cesan-tubos', methods=['POST'])
+def cesan_tubos_webhook():
+    return create_company_webhook('CESAN-TUBOS')()
+
+@app.route('/webhook/cesan-medidores', methods=['POST'])
+def cesan_medidores_webhook():
+    return create_company_webhook('CESAN-MEDIDORES')()
+
+@app.route('/webhook/cesan-polimeros', methods=['POST'])
+def cesan_polimeros_webhook():
+    return create_company_webhook('CESAN-POLIMEROS')()
 
 # Keep the original generic webhook for backward compatibility
 @app.route('/webhook/trigger-handler', methods=['POST'])

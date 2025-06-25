@@ -86,8 +86,10 @@ class PolimeroSearchDownloader:
         self.processed_file = os.path.join(output_dir, f"processed_{company_id.lower()}.json")
         self._setup_directories()
         
-        # Initialize new state management system
-        self.state_manager = StateManager(output_dir, company_id)
+        # Initialize new state management system with persistent directory
+        from pathlib import Path
+        persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "compesa"
+        self.state_manager = StateManager(str(persistent_state_dir), company_id)
 
         # Set up logging
         self._setup_logging()

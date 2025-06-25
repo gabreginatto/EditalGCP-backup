@@ -660,8 +660,10 @@ def run_handler(
         # Set up output directories
         output_dirs = setup_output_dirs(output_dir, logger)
         
-        # Initialize new state management system
-        state_manager = StateManager(output_dir, company_id)
+        # Initialize new state management system with persistent directory
+        from pathlib import Path
+        persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "saneago"
+        state_manager = StateManager(str(persistent_state_dir), company_id)
         
         # Run the async handler and get results
         success, processed_tenders, error_message = asyncio.run(

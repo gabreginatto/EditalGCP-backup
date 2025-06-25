@@ -1676,8 +1676,10 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
     config = get_dynamic_config(output_dir, company_id)
     logger = setup_logging(config['logs_dir'], company_id)
     
-    # Initialize new state management system
-    state_manager = StateManager(output_dir, company_id)
+    # Initialize new state management system with persistent directory
+    from pathlib import Path
+    persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "cagece"
+    state_manager = StateManager(str(persistent_state_dir), company_id)
     
     # Override headless mode from parameter
     config["headless_mode"] = headless_mode

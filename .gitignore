@@ -11,7 +11,7 @@ __pycache__/
 *.pyd
 
 # Environment and credentials
-*.env
+
 *.json
 !config/*.json
 !tests/**/*.json

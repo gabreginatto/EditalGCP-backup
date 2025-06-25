@@ -675,8 +675,9 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
         output_dir_abs = os.path.abspath(output_dir)
         output_dirs = setup_output_dirs(output_dir_abs)
         
-        # Initialize new state management system
-        state_manager = StateManager(output_dir_abs, company_id)
+        # Initialize new state management system with persistent directory
+        persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "sanepar"
+        state_manager = StateManager(str(persistent_state_dir), company_id)
         processed_state = state_manager.load_processed()
 
         playwright = await async_playwright().start()

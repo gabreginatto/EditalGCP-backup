@@ -482,8 +482,10 @@ def run_handler(
     log_dir = os.path.join(output_dir, "logs")
     logger = setup_logging(log_dir, company_id)
     
-    # Initialize new state management system
-    state_manager = StateManager(output_dir, company_id)
+    # Initialize new state management system with persistent directory
+    from pathlib import Path
+    persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "cesan"
+    state_manager = StateManager(str(persistent_state_dir), company_id)
     
     logger.info(f"=== Starting CESAN Handler (Company ID: {company_id}) ===")
     logger.info(f"Output directory: {output_dir}")

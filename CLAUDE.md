@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+WHEN BUILDING THE DOCKER IMAGE, ALWAYS CHECK IF ALL THE ENVIRONMENT VARIABLES ARE SET AND VALID.
+
 ## Project Overview
 
 EditalGCP is a tender/procurement document scraping and analysis system that automates the collection, processing, and organization of public procurement documents from Brazilian water and sanitation companies. The system uses a Flask web application with Playwright-based handlers to scrape documents, analyze them, and integrate with Google Drive and Notion for storage and tracking.
@@ -76,20 +78,55 @@ python handlers/dynamic_handler_COPASA.py --output-dir ./test_copasa_output --ke
 
 ### Docker Operations
 
+**CRITICAL RULE: Container Deployment Checklist**
+
+Before building/deploying the Docker container, ALWAYS verify:
+
+1. **Environment Variables**: `.env` file exists and contains ALL required variables
+2. **Credential Files**: Both credential files exist and are valid:
+   - `service-account-key.json` (Google Drive service account)
+   - `vertex-ai-key.json` (Vertex AI/Gemini API service account)
+3. **Docker Compose Configuration**: Uses `env_file: .env` to load all environment variables
+4. **Persistent State**: Verify persistent state volumes are properly mounted for StateManager
+
 ```bash
+# Pre-deployment verification
+ls -la .env service-account-key.json vertex-ai-key.json
+
 # Build image
 docker build -t edital-gcp .
 
-# Run container
-docker run -p 8080:8080 edital-gcp
+# Deploy with docker-compose (PREFERRED METHOD)
+docker-compose up -d
+
+# Verify credentials are loaded in container
+docker exec <container> env | grep -E "(NOTION|GDRIVE|GOOGLE)"
+docker exec <container> ls -la /app/service-account-key.json /app/vertex-ai-key.json
 ```
+
+**WARNING**: Container will fail to process documents properly if any credentials are missing!
 
 ## Environment Variables
 
-Required environment variables:
+Required environment variables in `.env` file:
+
+**Core Application:**
 - `FLASK_APP_SECURITY_TOKEN`: Authentication token for webhook endpoint
 - `NOTION_TOKEN`: Notion API token for database operations
+
+**Google Services:**
 - `GDRIVE_SA_KEY_PATH`: Path to Google Drive service account key file
+- `GOOGLE_APPLICATION_CREDENTIALS`: Path to Vertex AI service account key file
+
+**Company-specific Notion Database IDs:**
+- `COPASA_NOTION_DB_ID`, `SANEPAR_NOTION_DB_ID`, `SANEAGO_NOTION_DB_ID`
+- `COMPESA_NOTION_DB_ID`, `CAGECE_NOTION_DB_ID`, `CESAN_NOTION_DB_ID`
+
+**Company-specific Google Drive Folder IDs:**
+- `COPASA_GDRIVE_FOLDER_ID`, `SANEPAR_GDRIVE_FOLDER_ID`, `SANEAGO_GDRIVE_FOLDER_ID`
+- `COMPESA_GDRIVE_FOLDER_ID`, `CAGECE_GDRIVE_FOLDER_ID`, `CESAN_GDRIVE_FOLDER_ID`
+
+**RULE**: All variables must be present in `.env` file for proper container operation.
 
 ## File Organization
 

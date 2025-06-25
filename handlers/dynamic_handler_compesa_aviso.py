@@ -1443,8 +1443,10 @@ async def _async_run_handler(company_id: str, output_dir: str, keywords: List[st
         # Setup output directories
         output_dirs = setup_output_dirs(output_dir, logger)
         
-        # Initialize new state management system
-        state_manager = StateManager(output_dir, company_id)
+        # Initialize new state management system with persistent directory
+        from pathlib import Path
+        persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "compesa"
+        state_manager = StateManager(str(persistent_state_dir), company_id)
         processed_state = state_manager.load_processed()
 
         # Initialize Playwright

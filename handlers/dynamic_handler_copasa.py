@@ -860,8 +860,9 @@ async def handle_copasa_download_fixed(
         # Set up output directories
         output_dirs = setup_output_dirs(output_dir, company_id)
         
-        # Initialize new state management system
-        state_manager = StateManager(output_dir, company_id)
+        # Initialize new state management system with persistent directory
+        persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "copasa"
+        state_manager = StateManager(str(persistent_state_dir), company_id)
         processed_state = state_manager.load_processed()
         
         # Log the keywords being used

@@ -273,3 +273,43 @@ This plan implements the complete webhook-driven workflow for automated procurem
 ---
 
 **Ready to begin implementation?** Let's start with Phase 1, Step 1.1: Creating the analyzers module integration.
+
+
+
+
+
+Current Problem:
+
+  - Flask with sync worker: Single thread blocks all requests when one handler runs
+  - Long-running handlers: COMPESA takes 10+ minutes processing multiple tenders
+  - Complex orchestration: Each handler does browser automation → file download → analysis → Google Drive upload → Notion creation
+
+  Async Solution Architecture:
+
+  1. Immediate Response + Background Processing:
+  POST /webhook/compesa-tubos → Returns job_id immediately
+  Background: Queue task → Process → Update status → Store results
+  GET /webhook/status/{job_id} → Returns progress/completion
+  2. Implementation Components:
+    - Task Queue: Redis + RQ (Redis Queue) or Celery
+    - Background Workers: Separate processes for handler execution
+    - Status Tracking: Store job progress in Redis
+    - Result Storage: Store final results for retrieval
+  3. Modified Flask App:
+  @app.route('/webhook/<company_id>', methods=['POST'])
+  def trigger_async_handler(company_id):
+      job = queue.enqueue(run_handler_async, company_id, keywords)
+      return {"job_id": job.id, "status": "queued"}, 202
+
+  @app.route('/webhook/status/<job_id>')
+  def get_job_status(job_id):
+      job = queue.get_job(job_id)
+      return {"status": job.status, "result": job.result}
+  4. Benefits:
+    - ✅ Immediate response (sub-second)
+    - ✅ Multiple concurrent webhooks
+    - ✅ Progress tracking
+    - ✅ Result retrieval
+    - ✅ Handles timeouts gracefully
+
+  Should I implement this async solution now?

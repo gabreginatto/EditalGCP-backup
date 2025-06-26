@@ -57,14 +57,43 @@ def create_company_webhook(company_id: str):
     return company_webhook
 
 def process_webhook_immediate_response_lazy(data: dict):
-    """IMPROVED: Immediate response with lazy imports - no blocking imports at startup."""
+    """IMPROVED: Immediate response with lazy imports and locking - no blocking imports at startup."""
     try:
         company_id = data.get("company_id")
         if not company_id:
             logger.warning(f"Missing company_id in payload. Data: {data}")
             return jsonify({"success": False, "error": "Missing required parameter: company_id"}), 400
 
-        logger.info(f"✅ Processing webhook for {company_id} - immediate response with lazy imports")
+        # STEP 2: Add locking check - lazy import the lock system
+        try:
+            from utils.simple_lock import webhook_lock
+            
+            # Check if already processing
+            if webhook_lock.is_locked(company_id):
+                logger.warning(f"🔒 Webhook for {company_id} is already processing, rejecting duplicate")
+                return jsonify({
+                    "success": False, 
+                    "error": f"Processing already in progress for {company_id}",
+                    "status": "duplicate_rejected"
+                }), 409  # Conflict status
+            
+            # Try to acquire lock
+            if not webhook_lock.acquire_lock(company_id):
+                logger.warning(f"🔒 Failed to acquire lock for {company_id}")
+                return jsonify({
+                    "success": False, 
+                    "error": f"Unable to process {company_id} at this time",
+                    "status": "lock_failed"
+                }), 503  # Service unavailable
+                
+            logger.info(f"🔓 Lock acquired for {company_id}")
+            
+        except ImportError as e:
+            logger.error(f"❌ Failed to import locking system: {e}")
+            # Continue without locking if import fails
+            webhook_lock = None
+
+        logger.info(f"✅ Processing webhook for {company_id} - immediate response with lazy imports and locking")
 
         # Start background processing (imports happen here, not at startup)
         def background_processing():
@@ -76,6 +105,15 @@ def process_webhook_immediate_response_lazy(data: dict):
                 logger.info(f"✅ Background processing completed for {company_id}")
             except Exception as e:
                 logger.error(f"❌ Background processing failed for {company_id}: {e}", exc_info=True)
+            finally:
+                # STEP 3: Always release lock when processing is done
+                try:
+                    if webhook_lock is not None:
+                        webhook_lock.release_lock(company_id)
+                        logger.info(f"🔓 Lock released for {company_id}")
+                except:
+                    # If locking system fails, log but don't crash
+                    logger.warning(f"Failed to release lock for {company_id}")
 
         # Start background processing
         processing_thread = threading.Thread(

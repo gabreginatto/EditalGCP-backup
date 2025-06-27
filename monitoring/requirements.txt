@@ -1,0 +1,4 @@
+# Monitoring script requirements
+requests>=2.31.0
+psutil>=5.9.0  # For system metrics if needed
+colorama>=0.4.6  # For colored terminal output

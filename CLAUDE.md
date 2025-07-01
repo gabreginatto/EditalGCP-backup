@@ -84,14 +84,14 @@ Before building/deploying the Docker container, ALWAYS verify:
 
 1. **Environment Variables**: `.env` file exists and contains ALL required variables
 2. **Credential Files**: Both credential files exist and are valid:
-   - `service-account-key.json` (Google Drive service account)
-   - `vertex-ai-key.json` (Vertex AI/Gemini API service account)
+   - `credentials/service-account-key.json` (Google Drive service account)
+   - `credentials/vertex-ai-key.json` (Vertex AI/Gemini API service account)
 3. **Docker Compose Configuration**: Uses `env_file: .env` to load all environment variables
 4. **Persistent State**: Verify persistent state volumes are properly mounted for StateManager
 
 ```bash
 # Pre-deployment verification
-ls -la .env service-account-key.json vertex-ai-key.json
+ls -la .env credentials/service-account-key.json credentials/vertex-ai-key.json
 
 # Build image
 docker build -t edital-gcp .
@@ -101,7 +101,7 @@ docker-compose up -d
 
 # Verify credentials are loaded in container
 docker exec <container> env | grep -E "(NOTION|GDRIVE|GOOGLE)"
-docker exec <container> ls -la /app/service-account-key.json /app/vertex-ai-key.json
+docker exec <container> ls -la /app/credentials/service-account-key.json /app/credentials/vertex-ai-key.json
 ```
 
 **WARNING**: Container will fail to process documents properly if any credentials are missing!
@@ -223,14 +223,14 @@ When creating new handlers, ensure:
 
 #### **Mandatory Pre-deployment Verification:**
 1. ✅ Environment variables: `.env` file with all required variables
-2. ✅ Credential files: `service-account-key.json` + `vertex-ai-key.json`
+2. ✅ Credential files: `credentials/service-account-key.json` + `credentials/vertex-ai-key.json`
 3. ✅ Docker configuration: `env_file: .env` in docker-compose.yml
 4. ✅ Persistent volumes: State directory properly mounted
 
 #### **Verification Commands:**
 ```bash
 # Check all required files exist
-ls -la .env service-account-key.json vertex-ai-key.json
+ls -la .env credentials/service-account-key.json credentials/vertex-ai-key.json
 
 # Deploy with full environment
 docker-compose up -d

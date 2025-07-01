@@ -1,0 +1,8 @@
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-f', 'jobs/Dockerfile.webhook', '-t', 'us-central1-docker.pkg.dev/editalgcp/edital-gcp-repo/edital-gcp-webhook:latest', '.']
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'us-central1-docker.pkg.dev/editalgcp/edital-gcp-repo/edital-gcp-webhook:latest']
+
+images:
+  - 'us-central1-docker.pkg.dev/editalgcp/edital-gcp-repo/edital-gcp-webhook:latest'

@@ -72,9 +72,12 @@ def upload_file_to_gdrive(service, file_path: str, folder_id: str, file_name: st
     if file_name is None:
         file_name = os.path.basename(file_path)
 
+    # Clean folder ID of any trailing newlines or whitespace
+    clean_folder_id = folder_id.strip() if folder_id else folder_id
+
     file_metadata = {
         'name': file_name,
-        'parents': [folder_id]
+        'parents': [clean_folder_id]
     }
     media = MediaFileUpload(file_path, resumable=True)
     
@@ -106,10 +109,13 @@ def create_folder(service, folder_name: str, parent_folder_id: str) -> str:
         GDriveError: If the API request fails.
     """
     try:
+        # Clean parent folder ID of any trailing newlines or whitespace
+        clean_parent_id = parent_folder_id.strip() if parent_folder_id else parent_folder_id
+        
         folder_metadata = {
             'name': folder_name,
             'mimeType': 'application/vnd.google-apps.folder',
-            'parents': [parent_folder_id]
+            'parents': [clean_parent_id]
         }
         folder = service.files().create(
             body=folder_metadata,
@@ -164,8 +170,11 @@ def create_organized_folder_name(company: str, title: str, process_id: str) -> s
     Returns:
         Sanitized folder name
     """
-    # Clean and sanitize the title
-    clean_title = re.sub(r'[^\w\s-]', '', title.upper())
+    # Clean and sanitize the title - remove ALL invalid characters including forward slashes
+    # Google Drive folder names cannot contain: / \ : * ? " < > |
+    clean_title = re.sub(r'[/\\:*?"<>|]', '', title.upper())
+    # Remove other non-alphanumeric characters except spaces and hyphens
+    clean_title = re.sub(r'[^\w\s-]', '', clean_title)
     clean_title = re.sub(r'\s+', '_', clean_title.strip())
     
     # Truncate if too long
@@ -193,8 +202,11 @@ def create_folder_in_gdrive(service, folder_name: str, parent_folder_id: str) ->
         GDriveError: If folder operations fail
     """
     try:
+        # Clean parent folder ID of any trailing newlines or whitespace
+        clean_parent_id = parent_folder_id.strip() if parent_folder_id else parent_folder_id
+        
         # First, check if folder already exists
-        query = f"name='{folder_name}' and parents in '{parent_folder_id}' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+        query = f"name='{folder_name}' and parents in '{clean_parent_id}' and mimeType='application/vnd.google-apps.folder' and trashed=false"
         results = service.files().list(q=query, fields="files(id, name)").execute()
         items = results.get('files', [])
         
@@ -202,7 +214,7 @@ def create_folder_in_gdrive(service, folder_name: str, parent_folder_id: str) ->
             return items[0]['id']
         
         # If not found, create new folder
-        return create_folder(service, folder_name, parent_folder_id)
+        return create_folder(service, folder_name, clean_parent_id)
         
     except Exception as e:
         raise GDriveError(f"Failed to create/find folder '{folder_name}': {e}") from e
@@ -315,6 +327,9 @@ def upload_process_outputs(
         parent_folder_id = os.getenv(folder_env_var) or os.getenv("GDRIVE_PARENT_FOLDER_ID")
         if not parent_folder_id:
             raise ValueError(f"parent_folder_id not provided and {folder_env_var} or GDRIVE_PARENT_FOLDER_ID environment variable not set")
+    
+    # Clean parent folder ID of any trailing newlines or whitespace
+    parent_folder_id = parent_folder_id.strip() if parent_folder_id else None
     
     # Extract process ID from filename if not provided
     if not process_id:

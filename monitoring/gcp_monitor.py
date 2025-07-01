@@ -13,15 +13,26 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 import subprocess
 import os
+import argparse
+import sys
 from dataclasses import dataclass, asdict
 from collections import deque, defaultdict
+from logging.handlers import RotatingFileHandler
 
-# Configure logging
+# Configure logging with rotation to prevent massive files
+os.makedirs('monitoring/logs', exist_ok=True)
+rotating_handler = RotatingFileHandler(
+    'monitoring/logs/monitor.log', 
+    maxBytes=10*1024*1024,  # 10MB max file size
+    backupCount=3,  # Keep 3 backup files
+    encoding='utf-8'
+)
+
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.FileHandler('monitoring/monitor.log'),
+        rotating_handler,
         logging.StreamHandler()
     ]
 )
@@ -55,10 +66,10 @@ class EditalGCPMonitor:
         self.service_name = "edital-gcp"
         self.region = "us-central1"
         
-        # Activity tracking
-        self.webhook_activity: deque = deque(maxlen=1000)
-        self.performance_metrics: deque = deque(maxlen=100)
-        self.error_log: deque = deque(maxlen=500)
+        # Activity tracking with reduced limits to prevent memory issues
+        self.webhook_activity: deque = deque(maxlen=50)  # Reduced from 1000
+        self.performance_metrics: deque = deque(maxlen=20)  # Reduced from 100
+        self.error_log: deque = deque(maxlen=20)  # Reduced from 500
         
         # Statistics
         self.stats = {
@@ -94,8 +105,8 @@ class EditalGCPMonitor:
         
         self.monitoring_active = False
 
-    def start_monitoring(self):
-        """Start all monitoring threads"""
+    def start_monitoring(self, duration_minutes: Optional[int] = None):
+        """Start all monitoring threads with optional duration limit"""
         self.monitoring_active = True
         logger.info("🚀 Starting EditalGCP monitoring...")
         
@@ -111,12 +122,17 @@ class EditalGCPMonitor:
             thread.start()
             logger.info(f"✅ Started {thread.name} thread")
         
-        # Keep main thread alive
+        # Keep main thread alive with optional timeout
+        start_time = time.time()
         try:
             while self.monitoring_active:
+                if duration_minutes and (time.time() - start_time) >= (duration_minutes * 60):
+                    logger.info(f"🕐 Monitoring duration limit reached ({duration_minutes} minutes)")
+                    break
                 time.sleep(1)
         except KeyboardInterrupt:
             logger.info("🛑 Monitoring stopped by user")
+        finally:
             self.monitoring_active = False
 
     def _health_check_loop(self):
@@ -124,7 +140,7 @@ class EditalGCPMonitor:
         while self.monitoring_active:
             try:
                 start_time = time.time()
-                response = requests.get(f"{self.service_url}/health", timeout=10)
+                response = requests.get(f"{self.service_url}/health", timeout=30)
                 response_time = (time.time() - start_time) * 1000
                 
                 activity = WebhookActivity(
@@ -159,22 +175,24 @@ class EditalGCPMonitor:
                 self.webhook_activity.append(error_activity)
                 self._update_stats(error_activity)
             
-            time.sleep(30)  # Check every 30 seconds
+            time.sleep(120)  # Check every 2 minutes (reduced frequency)
 
     def _log_monitoring_loop(self):
         """Monitor Cloud Run logs"""
         while self.monitoring_active:
             try:
                 # Get recent logs from Cloud Run
+                # Only fetch ERROR and WARNING logs to reduce data volume
                 cmd = [
                     'gcloud', 'logs', 'read',
-                    f'resource.type="cloud_run_revision" AND resource.labels.service_name="{self.service_name}"',
-                    '--limit=50',
+                    f'resource.type="cloud_run_revision" AND resource.labels.service_name="{self.service_name}" AND (severity=ERROR OR severity=WARNING OR severity=CRITICAL)',
+                    '--limit=10',  # Reduced from 50
                     '--format=json',
-                    '--project', self.project_id
+                    '--project', self.project_id,
+                    '--freshness=5m'  # Only get logs from last 5 minutes
                 ]
                 
-                result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
                 
                 if result.returncode == 0 and result.stdout:
                     logs = json.loads(result.stdout)
@@ -185,7 +203,7 @@ class EditalGCPMonitor:
             except Exception as e:
                 logger.error(f"❌ Log monitoring error: {e}")
             
-            time.sleep(60)  # Check logs every minute
+            time.sleep(300)  # Check logs every 5 minutes (reduced frequency)
 
     def _process_logs(self, logs: List[Dict]):
         """Process and analyze logs"""
@@ -246,7 +264,7 @@ class EditalGCPMonitor:
             except Exception as e:
                 logger.error(f"❌ Metrics collection error: {e}")
             
-            time.sleep(120)  # Collect metrics every 2 minutes
+            time.sleep(600)  # Collect metrics every 10 minutes (reduced frequency)
 
     def _stats_reporter_loop(self):
         """Report statistics periodically"""
@@ -256,7 +274,7 @@ class EditalGCPMonitor:
             except Exception as e:
                 logger.error(f"❌ Stats reporting error: {e}")
             
-            time.sleep(300)  # Report every 5 minutes
+            time.sleep(900)  # Report every 15 minutes (reduced frequency)
 
     def _update_stats(self, activity: WebhookActivity):
         """Update running statistics"""
@@ -344,7 +362,7 @@ class EditalGCPMonitor:
         try:
             logger.info(f"🧪 Testing webhook: {endpoint}")
             start_time = time.time()
-            response = requests.post(url, json=test_data, headers=headers, timeout=30)
+            response = requests.post(url, json=test_data, headers=headers, timeout=60)
             response_time = (time.time() - start_time) * 1000
             
             activity = WebhookActivity(
@@ -398,10 +416,16 @@ class EditalGCPMonitor:
         return results
 
     def export_data(self, filename: str = None):
-        """Export monitoring data to JSON"""
+        """Export monitoring data to JSON with size limits"""
         if not filename:
-            filename = f"monitoring/edital_gcp_monitoring_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+            filename = f"monitoring/exports/edital_gcp_monitoring_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
         
+        # Clean up old export files to prevent disk space issues
+        export_dir = os.path.dirname(filename)
+        os.makedirs(export_dir, exist_ok=True)
+        self._cleanup_old_exports(export_dir)
+        
+        # Only export recent data to keep file size manageable
         data = {
             'export_timestamp': datetime.now(timezone.utc).isoformat(),
             'service_url': self.service_url,
@@ -409,26 +433,94 @@ class EditalGCPMonitor:
                 **self.stats,
                 'companies_active': list(self.stats['companies_active'])
             },
-            'webhook_activity': [asdict(a) for a in self.webhook_activity],
-            'performance_metrics': [asdict(m) for m in self.performance_metrics],
-            'recent_errors': list(self.error_log)
+            'webhook_activity': [asdict(a) for a in list(self.webhook_activity)[-20:]],  # Only last 20
+            'performance_metrics': [asdict(m) for m in list(self.performance_metrics)[-10:]],  # Only last 10
+            'recent_errors': list(self.error_log)[-10:]  # Only last 10
         }
         
-        os.makedirs(os.path.dirname(filename), exist_ok=True)
         with open(filename, 'w') as f:
             json.dump(data, f, indent=2)
         
-        logger.info(f"📁 Monitoring data exported to: {filename}")
+        # Check file size and warn if too large
+        file_size = os.path.getsize(filename) / (1024 * 1024)  # Size in MB
+        if file_size > 5:  # Warn if larger than 5MB
+            logger.warning(f"⚠️ Export file is large: {file_size:.1f}MB")
+        
+        logger.info(f"📁 Monitoring data exported to: {filename} ({file_size:.2f}MB)")
         return filename
+    
+    def _cleanup_old_exports(self, export_dir: str):
+        """Remove old export files to prevent disk space issues"""
+        try:
+            files = [f for f in os.listdir(export_dir) if f.startswith('edital_gcp_monitoring_') and f.endswith('.json')]
+            files.sort(key=lambda x: os.path.getctime(os.path.join(export_dir, x)), reverse=True)
+            
+            # Keep only the 5 most recent files
+            for old_file in files[5:]:
+                old_path = os.path.join(export_dir, old_file)
+                os.remove(old_path)
+                logger.info(f"🗑️ Removed old export: {old_file}")
+        except Exception as e:
+            logger.debug(f"Error cleaning up exports: {e}")
+
+def parse_arguments():
+    """Parse command line arguments"""
+    parser = argparse.ArgumentParser(description='EditalGCP Container Monitor')
+    parser.add_argument('--action', choices=['monitor', 'test-all', 'test-webhook', 'export', 'stats'], 
+                       default='stats', help='Action to perform')
+    parser.add_argument('--duration', type=int, help='Monitoring duration in minutes (for monitor action)')
+    parser.add_argument('--webhook', type=str, help='Specific webhook endpoint to test')
+    parser.add_argument('--output', type=str, help='Output file for export')
+    parser.add_argument('--interactive', action='store_true', help='Run in interactive mode')
+    return parser.parse_args()
 
 def main():
-    """Main monitoring function"""
+    """Main monitoring function with non-interactive support"""
     # Create monitoring directory
     os.makedirs('monitoring', exist_ok=True)
     
+    args = parse_arguments()
     monitor = EditalGCPMonitor()
     
-    print("🚀 EditalGCP Container Monitor")
+    # Non-interactive mode based on arguments
+    if not args.interactive:
+        try:
+            if args.action == 'monitor':
+                logger.info(f"Starting monitoring for {args.duration or 'unlimited'} minutes")
+                monitor.start_monitoring(args.duration)
+                
+            elif args.action == 'test-all':
+                logger.info("Testing all webhook endpoints")
+                results = monitor.test_all_webhooks()
+                successful = sum(1 for r in results if r.success)
+                print(f"✅ Webhook testing complete: {successful}/{len(results)} successful")
+                
+            elif args.action == 'test-webhook':
+                if args.webhook:
+                    logger.info(f"Testing webhook: {args.webhook}")
+                    result = monitor.test_webhook(args.webhook)
+                    status = "✅ SUCCESS" if result.success else "❌ FAILED"
+                    print(f"{status}: {args.webhook} ({result.response_time_ms:.1f}ms)")
+                else:
+                    print("Error: --webhook parameter required for test-webhook action")
+                    sys.exit(1)
+                    
+            elif args.action == 'export':
+                logger.info("Exporting monitoring data")
+                filename = monitor.export_data(args.output)
+                print(f"📁 Data exported to: {filename}")
+                
+            elif args.action == 'stats':
+                logger.info("Showing current statistics")
+                monitor._print_stats_summary()
+                
+        except Exception as e:
+            logger.error(f"Error executing action '{args.action}': {e}")
+            sys.exit(1)
+        return
+    
+    # Interactive mode (original functionality)
+    print("🚀 EditalGCP Container Monitor - Interactive Mode")
     print("="*50)
     print("Commands:")
     print("  1. Start continuous monitoring")
@@ -444,7 +536,9 @@ def main():
             choice = input("\nEnter command (1-5, 0 to exit): ").strip()
             
             if choice == "1":
-                monitor.start_monitoring()
+                duration_input = input("Enter monitoring duration in minutes (or press Enter for unlimited): ").strip()
+                duration = int(duration_input) if duration_input.isdigit() else None
+                monitor.start_monitoring(duration)
                 break
             elif choice == "2":
                 monitor.test_all_webhooks()
@@ -476,6 +570,8 @@ def main():
             break
         except Exception as e:
             logger.error(f"Error in main loop: {e}")
+            # Prevent infinite loops in case of persistent errors
+            time.sleep(5)
 
 if __name__ == "__main__":
     main()

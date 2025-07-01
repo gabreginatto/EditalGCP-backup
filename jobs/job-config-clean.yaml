@@ -1,0 +1,112 @@
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: edital-gcp-processor
+spec:
+  template:
+    spec:
+      template:
+        spec:
+          serviceAccountName: masteraccount-editalgcp@editalgcp.iam.gserviceaccount.com
+          containers:
+          - name: edital-processor
+            image: us-central1-docker.pkg.dev/editalgcp/edital-gcp-repo/edital-gcp-job:latest
+            resources:
+              limits:
+                cpu: "2"
+                memory: "4Gi"
+              requests:
+                cpu: "1"
+                memory: "2Gi"
+            env:
+            - name: GOOGLE_CLOUD_PROJECT_ID
+              value: "editalgcp"
+            - name: GDRIVE_SA_KEY_PATH
+              value: "/secrets/gdrive/service-account-key.json"
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: "/secrets/vertex/vertex-ai-key.json"
+            - name: NOTION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: notion-token
+                  key: latest
+            - name: COMPESA_NOTION_DB_ID
+              valueFrom:
+                secretKeyRef:
+                  name: compesa-notion-db-id
+                  key: latest
+            - name: COMPESA_GDRIVE_FOLDER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: compesa-gdrive-folder-id
+                  key: latest
+            - name: COPASA_NOTION_DB_ID
+              valueFrom:
+                secretKeyRef:
+                  name: copasa-notion-db-id
+                  key: latest
+            - name: COPASA_GDRIVE_FOLDER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: copasa-gdrive-folder-id
+                  key: latest
+            - name: SANEPAR_NOTION_DB_ID
+              valueFrom:
+                secretKeyRef:
+                  name: sanepar-notion-db-id
+                  key: latest
+            - name: SANEPAR_GDRIVE_FOLDER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: sanepar-gdrive-folder-id
+                  key: latest
+            - name: SANEAGO_NOTION_DB_ID
+              valueFrom:
+                secretKeyRef:
+                  name: saneago-notion-db-id
+                  key: latest
+            - name: SANEAGO_GDRIVE_FOLDER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: saneago-gdrive-folder-id
+                  key: latest
+            - name: CAGECE_NOTION_DB_ID
+              valueFrom:
+                secretKeyRef:
+                  name: cagece-notion-db-id
+                  key: latest
+            - name: CAGECE_GDRIVE_FOLDER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: cagece-gdrive-folder-id
+                  key: latest
+            - name: CESAN_NOTION_DB_ID
+              valueFrom:
+                secretKeyRef:
+                  name: cesan-notion-db-id
+                  key: latest
+            - name: CESAN_GDRIVE_FOLDER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: cesan-gdrive-folder-id
+                  key: latest
+            volumeMounts:
+            - name: gdrive-sa-key
+              mountPath: /secrets/gdrive
+              readOnly: true
+            - name: vertex-ai-key
+              mountPath: /secrets/vertex
+              readOnly: true
+          volumes:
+          - name: gdrive-sa-key
+            secret:
+              secretName: gdrive-sa-key
+              items:
+              - key: latest
+                path: service-account-key.json
+          - name: vertex-ai-key
+            secret:
+              secretName: vertex-ai-key
+              items:
+              - key: latest
+                path: vertex-ai-key.json

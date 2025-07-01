@@ -8,18 +8,24 @@ import subprocess
 import json
 import time
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, Any
 import threading
 import queue
+import signal
+import sys
 
 class LiveLogMonitor:
     def __init__(self):
         self.project_id = "editalgcp"
         self.service_name = "edital-gcp"
         self.region = "us-central1"
-        self.log_queue = queue.Queue()
+        self.log_queue = queue.Queue(maxsize=100)  # Limit queue size
         self.running = False
+        self.log_count = 0
+        self.max_logs = 1000  # Stop after 1000 logs to prevent infinite streaming
+        self.start_time = None
+        self.max_duration = 300  # Stop after 5 minutes
         
         # Color codes for different log levels
         self.colors = {
@@ -46,13 +52,19 @@ class LiveLogMonitor:
         }
 
     def start_monitoring(self):
-        """Start real-time log monitoring"""
+        """Start real-time log monitoring with safety limits"""
         self.running = True
+        self.start_time = datetime.now()
+        self.log_count = 0
+        
         print("🚀 Starting real-time EditalGCP log monitoring...")
         print("="*80)
         print(f"📍 Project: {self.project_id}")
         print(f"🏗️ Service: {self.service_name}")
         print(f"🌍 Region: {self.region}")
+        print(f"⏰ Max duration: {self.max_duration} seconds")
+        print(f"📊 Max logs: {self.max_logs}")
+        print(f"🔍 Filtering: WARNING and ERROR logs only")
         print("="*80)
         print("📡 Streaming logs... (Press Ctrl+C to stop)")
         print()
@@ -74,10 +86,11 @@ class LiveLogMonitor:
             self.running = False
 
     def _stream_logs(self):
-        """Stream logs using gcloud logs tail"""
+        """Stream logs using gcloud logs tail with safety limits"""
+        # Only stream ERROR and WARNING logs to reduce volume
         cmd = [
             'gcloud', 'logs', 'tail',
-            f'resource.type="cloud_run_revision" AND resource.labels.service_name="{self.service_name}"',
+            f'resource.type="cloud_run_revision" AND resource.labels.service_name="{self.service_name}" AND (severity>=WARNING)',
             '--project', self.project_id,
             '--format=json'
         ]
@@ -96,11 +109,29 @@ class LiveLogMonitor:
                 if not self.running:
                     break
                 
+                # Safety check: stop if we've been running too long
+                if self.start_time and (datetime.now() - self.start_time).seconds > self.max_duration:
+                    print(f"\n⏰ Stopping after {self.max_duration} seconds to prevent excessive resource usage")
+                    self.running = False
+                    break
+                
+                # Safety check: stop if we've processed too many logs
+                if self.log_count >= self.max_logs:
+                    print(f"\n🛑 Stopping after {self.max_logs} logs to prevent excessive resource usage")
+                    self.running = False
+                    break
+                
                 line = line.strip()
                 if line:
                     try:
                         log_entry = json.loads(line)
-                        self.log_queue.put(log_entry)
+                        # Use non-blocking put to prevent queue overflow
+                        try:
+                            self.log_queue.put_nowait(log_entry)
+                            self.log_count += 1
+                        except queue.Full:
+                            print("\n⚠️ Log queue full, dropping logs...")
+                            continue
                     except json.JSONDecodeError:
                         # Handle non-JSON lines
                         continue
@@ -194,13 +225,17 @@ class LiveLogMonitor:
         return emoji_map.get(event_type, '📝')
 
     def get_recent_logs(self, limit: int = 50):
-        """Get recent logs (non-streaming)"""
+        """Get recent logs (non-streaming) with safety limits"""
+        # Limit the number of logs to prevent excessive data
+        safe_limit = min(limit, 100)  # Never more than 100 logs
+        
         cmd = [
             'gcloud', 'logs', 'read',
-            f'resource.type="cloud_run_revision" AND resource.labels.service_name="{self.service_name}"',
-            '--limit', str(limit),
+            f'resource.type="cloud_run_revision" AND resource.labels.service_name="{self.service_name}" AND (severity>=WARNING)',
+            '--limit', str(safe_limit),
             '--format=json',
-            '--project', self.project_id
+            '--project', self.project_id,
+            '--freshness=1h'  # Only get logs from last hour
         ]
         
         try:
@@ -208,7 +243,7 @@ class LiveLogMonitor:
             
             if result.returncode == 0 and result.stdout:
                 logs = json.loads(result.stdout)
-                print(f"📋 Recent {len(logs)} log entries:")
+                print(f"📋 Recent {len(logs)} log entries (WARNING/ERROR only):")
                 print("="*80)
                 
                 for log_entry in reversed(logs):  # Show newest first
@@ -243,9 +278,10 @@ def main():
                 monitor.start_monitoring()
                 break
             elif choice == "2":
-                limit = input("Number of recent logs to show (default 50): ").strip()
+                limit = input("Number of recent logs to show (default 50, max 100): ").strip()
                 try:
                     limit = int(limit) if limit else 50
+                    limit = min(limit, 100)  # Enforce maximum
                 except ValueError:
                     limit = 50
                 monitor.get_recent_logs(limit)

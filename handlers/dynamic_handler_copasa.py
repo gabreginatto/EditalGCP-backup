@@ -392,7 +392,8 @@ async def process_anexos_only(
         # === STEP 3: CHECK FOR ANEXOS FILES ===
         no_anexos_files = False
         try:
-            if await page.locator(anexos_no_data_selector).first.is_visible(timeout=2000):
+            # Check if "no data" message is visible (without timeout parameter)
+            if await page.locator(anexos_no_data_selector).first.is_visible():
                 logger_instance.info(f"ℹ️ No ANEXOS files found for {processo_num_clean}")
                 no_anexos_files = True
         except (PlaywrightTimeoutError, PlaywrightError): 

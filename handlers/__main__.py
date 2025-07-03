@@ -31,6 +31,7 @@ def main():
     parser.add_argument("--output-dir", required=True, help="Directory to save downloaded files and output.")
     parser.add_argument("--notion-db-id", required=False, help="Notion Database ID (optional, for context to handler if needed).")
     parser.add_argument("--keywords", nargs='*', default=[], help="Optional keywords for the handler.")
+    parser.add_argument("--headless", type=lambda x: (str(x).lower() == 'true'), default=True, help="Run browser in headless mode (default: True for Cloud Run compatibility).")
 
     args = parser.parse_args()
 

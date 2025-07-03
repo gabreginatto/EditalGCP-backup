@@ -1658,7 +1658,7 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
     return []  # Return empty list if errors occurred
 
 
-def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: str = None, headless_mode: bool = True) -> Dict[str, Any]:
+def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: str = None) -> Dict[str, Any]:
     """
     Main entry point for the CAGECE handler.
     

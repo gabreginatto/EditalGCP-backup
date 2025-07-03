@@ -1526,7 +1526,7 @@ async def _async_run_handler(company_id: str, output_dir: str, keywords: List[st
     
     return result
 
-def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, notion_database_id: str = None, headless: bool = True) -> Dict[str, Any]:
+def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, notion_database_id: str = None) -> Dict[str, Any]:
     """
     Main entry point for the Compesa download handler.
     
@@ -1567,7 +1567,7 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, no
     
     # Run the async function using asyncio.run
     try:
-        result = asyncio.run(_async_run_handler(company_id, output_dir, keywords, logger, headless=headless))
+        result = asyncio.run(_async_run_handler(company_id, output_dir, keywords, logger, headless=True))
         logger.info(f"Handler completed with success={result['success']}, tenders processed={len(result['new_tenders_processed'])}")
         return result
     except Exception as e:

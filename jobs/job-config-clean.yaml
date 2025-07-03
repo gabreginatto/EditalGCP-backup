@@ -10,7 +10,7 @@ spec:
           serviceAccountName: masteraccount-editalgcp@editalgcp.iam.gserviceaccount.com
           containers:
           - name: edital-processor
-            image: us-central1-docker.pkg.dev/editalgcp/edital-gcp-repo/edital-gcp-job:latest
+            image: gcr.io/editalgcp/edital-gcp-job:latest
             resources:
               limits:
                 cpu: "2"

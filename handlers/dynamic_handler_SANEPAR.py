@@ -544,6 +544,9 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
                     continue
                 processo_num_id = match.group(1)
 
+                # Extract the link text content for logging/display purposes
+                processo_num_text = await processo_link_locator.text_content(timeout=5000) or f"Processo_{processo_num_id}"
+
                 # Keyword Filtering
                 # objeto_text was extracted from cells[1] earlier
                 should_process_item = True
@@ -556,8 +559,10 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
                 # Only proceed if the item should be processed (passed keyword filter or no keywords provided)
                 if should_process_item:
                     # Process the item that passed the keyword filter (or if no keywords were provided)
+                    # Extract the link text content for logging/display purposes
                     processo_num_text = await processo_link_locator.text_content() or f"UnknownProcess_{processo_num_id}"
-                    processo_num_clean = clean_filename(processo_num_text.strip())
+                    # Use processo_num_id directly instead of potentially ambiguous link text for filenames
+                    processo_num_clean = clean_filename(f"Processo_{processo_num_id}")
                     
                     # Use the already extracted objeto_text for cleaning, ensure it's the full description
                     objeto_clean = clean_filename(objeto_text.strip(), max_length=150) # Increased max_length for more context
@@ -661,7 +666,7 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
 
     return newly_processed_in_this_run, processed_tenders_on_page
 
-async def _run_handler_async(company_id: str, output_dir: str, keywords: List[str], notion_database_id: Optional[str] = None) -> Dict[str, Any]:
+async def _run_handler_async(company_id: str, output_dir: str, keywords: List[str], notion_database_id: Optional[str] = None, headless: bool = True) -> Dict[str, Any]:
     """Async implementation of the handler function."""
     global logger # Use global logger
     logger = setup_logging(output_dir, company_id, handler_name="SaneparHandler")
@@ -682,8 +687,7 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
 
         playwright = await async_playwright().start()
         
-        # Detect if running in Docker and use headless mode accordingly
-        headless = os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
+        # Use the headless parameter passed to the function
         logger.info(f"Starting browser with headless={headless}")
         browser = await playwright.chromium.launch(
             headless=headless,
@@ -793,7 +797,10 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
         asyncio.set_event_loop(loop)
     
     try:
-        result = loop.run_until_complete(_run_handler_async(company_id, output_dir, keywords, notion_database_id))
+        # Determine headless mode based on Docker environment
+        headless_mode = os.path.exists('/.dockerenv')
+        logger.info(f"Docker environment detected: {headless_mode} (/.dockerenv exists: {os.path.exists('/.dockerenv')})")
+        result = loop.run_until_complete(_run_handler_async(company_id, output_dir, keywords, notion_database_id, headless_mode))
         return result
     except Exception as e:
         # If something goes wrong, log it and return a standardized error response

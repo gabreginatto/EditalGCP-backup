@@ -45,8 +45,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the entire application
 COPY . .
 
-# Install Playwright browsers (for job processing)
-RUN playwright install --with-deps
+# Install only Chromium browser for Playwright (saves ~800MB vs all browsers)
+RUN playwright install chromium --with-deps
 
 # Set environment variables for job execution
 ENV PYTHONPATH=/app

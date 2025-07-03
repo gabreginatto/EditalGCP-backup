@@ -4,6 +4,51 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 WHEN BUILDING THE DOCKER IMAGE, ALWAYS CHECK IF ALL THE ENVIRONMENT VARIABLES ARE SET AND VALID.
 
+## CRITICAL CONTAINER DEPLOYMENT PROCESS
+
+**MANDATORY RULE: Whenever code changes require container rebuilding and deployment, ALWAYS follow this exact process:**
+
+### Container Rebuild and Deployment Steps
+
+1. **Delete Existing Container in GCP**
+   - Remove the non-working container from Google Container Registry or Artifact Registry
+   - Clean up any old image tags to avoid confusion
+
+2. **Build Container Locally**
+   - **For Job Processor Container**: Use `/Users/gabrielreginatto/Desktop/Code/EditalGCP/jobs/Dockerfile`
+   - **For Webhook Container**: Use `/Users/gabrielreginatto/Desktop/Code/EditalGCP/jobs/Dockerfile.webhook`
+   - **CRITICAL**: Always build for AMD64 platform to ensure GCP compatibility
+   - **Build Command**: `docker build --platform linux/amd64 -t [IMAGE_NAME] -f [DOCKERFILE_PATH] .`
+
+3. **Set Minimum 5-Minute Timeout**
+   - ALWAYS allow at least 5 minutes for container build completion
+   - Use `--timeout 300000` (5 minutes in milliseconds) or longer for complex builds
+   - Never interrupt builds - Playwright installation and dependencies take time
+
+4. **Use Proper .dockerignore**
+   - ALWAYS ensure `/Users/gabrielreginatto/Desktop/Code/EditalGCP/.dockerignore` is being used
+   - This file controls container size and excludes unnecessary files
+   - Critical for keeping build context manageable
+
+5. **Push to GCP**
+   - Tag the image properly for the target registry
+   - Push the rebuilt container to Google Container Registry
+   - Update Cloud Run Jobs/Services to use the new image
+
+### Example Commands:
+```bash
+# 1. Delete old image (if needed)
+gcloud container images delete gcr.io/editalgcp/edital-gcp-job:latest
+
+# 2. Build with proper timeout, dockerignore, and AMD64 platform
+docker build --platform linux/amd64 -t gcr.io/editalgcp/edital-gcp-job:latest -f jobs/Dockerfile .
+
+# 3. Push to GCP
+docker push gcr.io/editalgcp/edital-gcp-job:latest
+```
+
+**WARNING**: Never skip steps or rush container deployment. Each step ensures reliability and prevents deployment issues.
+
 ## Project Overview
 
 EditalGCP is a tender/procurement document scraping and analysis system that automates the collection, processing, and organization of public procurement documents from Brazilian water and sanitation companies. The system uses a Flask web application with Playwright-based handlers to scrape documents, analyze them, and integrate with Google Drive and Notion for storage and tracking.
@@ -78,33 +123,164 @@ python handlers/dynamic_handler_COPASA.py --output-dir ./test_copasa_output --ke
 
 ### Docker Operations
 
-**CRITICAL RULE: Container Deployment Checklist**
+**MANDATORY 5-STEP CONTAINER DEPLOYMENT PROCESS**
 
-Before building/deploying the Docker container, ALWAYS verify:
+Follow this exact sequence. Do NOT skip steps or deploy to GCP without local testing.
 
-1. **Environment Variables**: `.env` file exists and contains ALL required variables
-2. **Credential Files**: Both credential files exist and are valid:
-   - `credentials/service-account-key.json` (Google Drive service account)
-   - `credentials/vertex-ai-key.json` (Vertex AI/Gemini API service account)
-3. **Docker Compose Configuration**: Uses `env_file: .env` to load all environment variables
-4. **Persistent State**: Verify persistent state volumes are properly mounted for StateManager
+#### **Step 1: Always Test Locally First (ARM64 + .dockerignore)**
 
 ```bash
-# Pre-deployment verification
-ls -la .env credentials/service-account-key.json credentials/vertex-ai-key.json
+# Pre-build verification
+ls -la .env credentials/service-account-key.json credentials/vertex-ai-key.json .dockerignore
 
-# Build image
-docker build -t edital-gcp .
+# Build ARM64 container for local testing (M1/M2 Macs)
+docker build --platform linux/arm64 -t edital-gcp-local:latest -f jobs/Dockerfile .
 
-# Deploy with docker-compose (PREFERRED METHOD)
-docker-compose up -d
+# CRITICAL: Verify container size (~1GB, NOT >2GB)
+docker images edital-gcp-local:latest --format "table {{.Repository}}\t{{.Tag}}\t{{.Size}}"
+echo "⚠️  If container >4GB, .dockerignore is NOT working properly!"
 
-# Verify credentials are loaded in container
-docker exec <container> env | grep -E "(NOTION|GDRIVE|GOOGLE)"
-docker exec <container> ls -la /app/credentials/service-account-key.json /app/credentials/vertex-ai-key.json
+# AUTOMATED: Test container with exact GCP environment simulation
+# This replicates what Cloud Run does automatically (mounting secrets + env vars)
+docker run --rm \
+  -v $(pwd)/credentials/service-account-key.json:/secrets/gdrive/service-account-key.json \
+  -v $(pwd)/credentials/vertex-ai-key.json:/secrets/vertex/vertex-ai-key.json \
+  -e "GOOGLE_CLOUD_PROJECT_ID=editalgcp" \
+  -e "GDRIVE_SA_KEY_PATH=/secrets/gdrive/service-account-key.json" \
+  -e "GOOGLE_APPLICATION_CREDENTIALS=/secrets/vertex/vertex-ai-key.json" \
+  -e "NOTION_TOKEN=$(grep '^NOTION_TOKEN=' .env | cut -d'=' -f2)" \
+  -e "SANEPAR_NOTION_DB_ID=$(grep '^SANEPAR_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "SANEPAR_GDRIVE_FOLDER_ID=$(grep '^SANEPAR_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "COPASA_NOTION_DB_ID=$(grep '^COPASA_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "COPASA_GDRIVE_FOLDER_ID=$(grep '^COPASA_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "COMPESA_NOTION_DB_ID=$(grep '^COMPESA_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "COMPESA_GDRIVE_FOLDER_ID=$(grep '^COMPESA_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "CAGECE_NOTION_DB_ID=$(grep '^CAGECE_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "CAGECE_GDRIVE_FOLDER_ID=$(grep '^CAGECE_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "CESAN_NOTION_DB_ID=$(grep '^CESAN_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "CESAN_GDRIVE_FOLDER_ID=$(grep '^CESAN_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "SANEAGO_NOTION_DB_ID=$(grep '^SANEAGO_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "SANEAGO_GDRIVE_FOLDER_ID=$(grep '^SANEAGO_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  edital-gcp-local:latest \
+  --company-id "SANEPAR-MEDIDORES" \
+  --notion-db-id "$(grep '^SANEPAR_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  --keywords "medidor" "hidrômetro" "hidrometro"
+
+# ALTERNATIVE: Create reusable test script for any company
+cat > test-container-local.sh << 'EOF'
+#!/bin/bash
+set -e
+
+COMPANY_ID=${1:-"SANEPAR-MEDIDORES"}
+KEYWORDS=${2:-"medidor hidrômetro hidrometro"}
+
+echo "🧪 Testing container locally for $COMPANY_ID..."
+
+# Extract base company for environment variables
+BASE_COMPANY=$(echo $COMPANY_ID | cut -d'-' -f1)
+
+docker run --rm \
+  -v $(pwd)/credentials/service-account-key.json:/secrets/gdrive/service-account-key.json \
+  -v $(pwd)/credentials/vertex-ai-key.json:/secrets/vertex/vertex-ai-key.json \
+  -e "GOOGLE_CLOUD_PROJECT_ID=editalgcp" \
+  -e "GDRIVE_SA_KEY_PATH=/secrets/gdrive/service-account-key.json" \
+  -e "GOOGLE_APPLICATION_CREDENTIALS=/secrets/vertex/vertex-ai-key.json" \
+  -e "NOTION_TOKEN=$(grep '^NOTION_TOKEN=' .env | cut -d'=' -f2)" \
+  -e "SANEPAR_NOTION_DB_ID=$(grep '^SANEPAR_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "SANEPAR_GDRIVE_FOLDER_ID=$(grep '^SANEPAR_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "COPASA_NOTION_DB_ID=$(grep '^COPASA_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "COPASA_GDRIVE_FOLDER_ID=$(grep '^COPASA_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "COMPESA_NOTION_DB_ID=$(grep '^COMPESA_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "COMPESA_GDRIVE_FOLDER_ID=$(grep '^COMPESA_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "CAGECE_NOTION_DB_ID=$(grep '^CAGECE_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "CAGECE_GDRIVE_FOLDER_ID=$(grep '^CAGECE_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "CESAN_NOTION_DB_ID=$(grep '^CESAN_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "CESAN_GDRIVE_FOLDER_ID=$(grep '^CESAN_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  -e "SANEAGO_NOTION_DB_ID=$(grep '^SANEAGO_NOTION_DB_ID=' .env | cut -d'=' -f2)" \
+  -e "SANEAGO_GDRIVE_FOLDER_ID=$(grep '^SANEAGO_GDRIVE_FOLDER_ID=' .env | cut -d'=' -f2)" \
+  edital-gcp-local:latest \
+  --company-id "$COMPANY_ID" \
+  --notion-db-id "$(grep "^${BASE_COMPANY}_NOTION_DB_ID=" .env | cut -d'=' -f2)" \
+  --keywords $KEYWORDS
+EOF
+
+chmod +x test-container-local.sh
+
+# Usage examples:
+# ./test-container-local.sh SANEPAR-MEDIDORES "medidor hidrômetro"
+# ./test-container-local.sh COPASA-TUBOS "polietileno tubo PEAD"
+# ./test-container-local.sh COMPESA-ACOMPANHAMENTO "edital licitacao"
 ```
 
-**WARNING**: Container will fail to process documents properly if any credentials are missing!
+#### **Step 2: Fix All Bugs Locally First**
+
+Verify these requirements before proceeding:
+- ✅ Browser opens in headless mode (no X11/display errors)
+- ✅ ZIP files are downloaded successfully
+- ✅ State management works (no duplicate processing)
+- ✅ No credential errors
+- ✅ Container size is ~1GB (not >2GB)
+
+**DO NOT PROCEED TO STEP 3 UNTIL ALL LOCAL TESTS PASS**
+
+#### **Step 3: Rebuild for GCP (AMD64 Compatibility)**
+
+```bash
+# Only after local testing succeeds - rebuild for GCP
+docker build --platform linux/amd64 -t gcr.io/editalgcp/edital-gcp-job:latest -f jobs/Dockerfile .
+
+# Verify AMD64 container size
+docker images gcr.io/editalgcp/edital-gcp-job:latest --format "table {{.Repository}}\t{{.Tag}}\t{{.Size}}"
+```
+
+#### **Step 4: Delete Old GCP Containers**
+
+```bash
+# Delete existing Cloud Run Job (if exists)
+gcloud run jobs delete edital-gcp-processor --region=us-central1 --quiet
+
+# Clean up old container images (optional)
+gcloud container images list-tags gcr.io/editalgcp/edital-gcp-job --limit=5
+```
+
+#### **Step 5: Push Fixed Container to GCP**
+
+```bash
+# Push to GCP Container Registry
+docker push gcr.io/editalgcp/edital-gcp-job:latest
+
+# Deploy Cloud Run Job
+gcloud run jobs replace jobs/job-config.yaml --region=us-central1
+
+# Verify deployment
+gcloud run jobs describe edital-gcp-processor --region=us-central1
+```
+
+**CRITICAL RULES:**
+- NEVER skip local testing (Step 1-2)
+- NEVER deploy containers >2GB (indicates .dockerignore failure)
+- NEVER deploy without fixing all local bugs first
+- Always use .dockerignore to exclude unnecessary files
+
+#### **How the Local Testing Automation Works**
+
+**Problem Solved:** The container expects the exact same environment that Cloud Run provides automatically.
+
+**Local vs GCP Environment:**
+
+| Component | Local Testing | GCP Production |
+|-----------|---------------|----------------|
+| **Secrets** | Mounted from local files | Auto-injected from Secret Manager |
+| **Credentials** | Mounted to `/secrets/` paths | Auto-mounted by Cloud Run |
+| **Environment Variables** | Extracted from `.env` file | Auto-set from `job-config-clean.yaml` |
+
+**What the automation replicates:**
+1. **Secret mounting:** `-v credentials/:/secrets/` → Same paths as GCP
+2. **Environment injection:** All company configs from `.env` → Same as Secret Manager 
+3. **Credential paths:** Exact same `/secrets/gdrive/` and `/secrets/vertex/` paths
+4. **Project settings:** Same `GOOGLE_CLOUD_PROJECT_ID` and paths
+
+**Result:** Container runs identically locally and in GCP with zero code changes!
 
 ## Environment Variables
 
@@ -217,27 +393,6 @@ When creating new handlers, ensure:
 - **Dynamic keyword extraction** from webhook endpoint URLs
 - **80% reduction** in code duplication
 
-### ✅ **Enhanced Container Deployment**
-
-**NEW DEPLOYMENT RULES**: Comprehensive checklist to prevent deployment issues.
-
-#### **Mandatory Pre-deployment Verification:**
-1. ✅ Environment variables: `.env` file with all required variables
-2. ✅ Credential files: `credentials/service-account-key.json` + `credentials/vertex-ai-key.json`
-3. ✅ Docker configuration: `env_file: .env` in docker-compose.yml
-4. ✅ Persistent volumes: State directory properly mounted
-
-#### **Verification Commands:**
-```bash
-# Check all required files exist
-ls -la .env credentials/service-account-key.json credentials/vertex-ai-key.json
-
-# Deploy with full environment
-docker-compose up -d
-
-# Verify credentials loaded
-docker exec <container> env | grep -E "(NOTION|GDRIVE|GOOGLE)"
-```
 
 ### **Current Branch Status:**
 - **Branch**: `docker-online-OK4`

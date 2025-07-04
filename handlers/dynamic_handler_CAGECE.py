@@ -124,14 +124,16 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
         "selectors": {
             # Main Form & Search Fields
             "main_form": "#formularioDeCrud",
-            "organization_dropdown": "#formularioDeCrud\:promotorCotacaoDecoration\:promotorLicitacao",
-            "acquisition_nature_dropdown": "#formularioDeCrud\:naturezaAquisicaoDecoration\:naturezaAquisicao",
-            "object_input": "#formularioDeCrud\:objetoContratacaoDecoration\:objetoContratacao",
+            "organization_dropdown": "#formularioDeCrud\\:promotorCotacaoDecoration\\:promotorLicitacao",
+            "acquisition_nature_dropdown": "#formularioDeCrud\\:naturezaAquisicaoDecoration\\:naturezaAquisicao",
+            "object_input": "#formularioDeCrud\\:objetoContratacaoDecoration\\:objetoContratacao",
             "object_input_fallback": 'textarea[id="formularioDeCrud:objetoCotacaoDecoration:objetoCoep"]', 
-            "search_button": '#formularioDeCrud\:pesquisar',
+            "search_button": 'input[id="formularioDeCrud:pesquisar"]',
             "search_button_fallback": 'input[value="Pesquisar"]',
-            "start_date_input": "#formularioDeCrud\:inicioAcolhimentoDecoration\:inicioAcolhimentoPropostasInputDate",
-            "start_date_button": "#formularioDeCrud\:inicioAcolhimentoDecoration\:inicioAcolhimentoPropostasPopupButton",
+            "search_button_fallback2": 'input[name="formularioDeCrud:pesquisar"]',
+            "search_button_fallback3": '#formularioDeCrud\\:pesquisar',
+            "start_date_input": "#formularioDeCrud\\:inicioAcolhimentoDecoration\\:inicioAcolhimentoPropostasInputDate",
+            "start_date_button": "#formularioDeCrud\\:inicioAcolhimentoDecoration\\:inicioAcolhimentoPropostasPopupButton",
             "calendar_popup": 'table.rich-calendar-popup[style*="z-index"]',
             "calendar_header": 'td.rich-calendar-header',
             "prev_year_button": 'div[onclick*="prevYear"]',
@@ -140,17 +142,17 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
             "next_month_button": 'div[onclick*="nextMonth"]',
             "calendar_day_cell": 'td.rich-calendar-cell:not(.rich-calendar-boundary-dates)',
             "calendar_apply_button": 'div[onclick*="close(true)"]',
-            "results_table": '#formularioDeCrud\:pagedDataTable',
-            "results_row_radio_img_generic": "table#formularioDeCrud\:pagedDataTable tbody tr td.primeiraColuna img[style*='cursor:pointer']",
+            "results_table": '#formularioDeCrud\\:pagedDataTable',
+            "results_row_radio_img_generic": "table#formularioDeCrud\\:pagedDataTable tbody tr td.primeiraColuna img[style*='cursor:pointer']",
             "visualize_button": 'input[value="Visualizar"]',
             "visualize_button_enabled": 'input[value="Visualizar"]:not([disabled])',
             "doc_tables": [
-                '#formularioDeCrud\:docTermoListAction',
-                '#formularioDeCrud\:arquivoProcessoTable',
+                '#formularioDeCrud\\:docTermoListAction',
+                '#formularioDeCrud\\:arquivoProcessoTable',
                 'table[id*="docTermoListAction"]',
                 'table[id*="arquivoProcessoTable"]',
-                'div#formularioDeCrud\:docTermoParticipacao table',
-                'div#formularioDeCrud\:documentos table',
+                'div#formularioDeCrud\\:docTermoParticipacao table',
+                'div#formularioDeCrud\\:documentos table',
                 'table[id*="formularioDeCrud"][id*="List"]',
                 'div.tabelas table'
             ],
@@ -174,7 +176,7 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
             "doc_name_fallback_arquivo": '{table_selector} tbody tr:nth-child({row_num}) td:nth-child(2)',
             "doc_name_fallback_termo": '{table_selector} tbody tr:nth-child({row_num}) td:nth-child(2) span',
             "doc_radio_cell_arquivo": 'td[id="{base_id}:{index}:j_id321"]',
-            "doc_radio_cell_termo": 'td[id="{base_id}:{index}:j_id203"]',
+            "doc_radio_cell_termo": 'td[id="{base_id}:{index}:j_id215"]',
             "doc_radio_fallback_img": '{table_selector} tbody tr:nth-child({row_num}) td:nth-child(1) img',
             "doc_radio_fallback_span_img": '{table_selector} tbody tr:nth-child({row_num}) td:nth-child(1) span img'
         },
@@ -560,6 +562,7 @@ def select_date_in_calendar(page, day: int, target_month_index: int, target_year
 def find_element_sequentially(page, selectors: List[str], description: str, config: Dict[str, Any], logger: logging.Logger):
     """
     Tries a list of selectors sequentially and returns the first locator found.
+    Includes JavaScript fallback for container compatibility.
     
     Args:
         page: Playwright page object
@@ -572,6 +575,8 @@ def find_element_sequentially(page, selectors: List[str], description: str, conf
         Locator object if found, None otherwise
     """
     logger.debug(f"Trying to find {description} using selectors: {selectors}")
+    
+    # First try all CSS selectors
     for selector in selectors:
         try:
             element = page.locator(selector)
@@ -586,6 +591,51 @@ def find_element_sequentially(page, selectors: List[str], description: str, conf
             # Ignore timeouts or other errors during the check loop for a single selector
             logger.debug(f"Check failed for selector {selector}: {e}")
             pass
+    
+    # JavaScript fallback for container compatibility
+    logger.debug(f"CSS selectors failed for {description}. Trying JavaScript fallback...")
+    for selector in selectors:
+        try:
+            # Convert CSS selector to JavaScript querySelector
+            js_selector = selector.replace('\\:', ':')  # Unescape CSS escaping for JavaScript
+            result = page.evaluate(f"""
+                (() => {{
+                    try {{
+                        var element = document.querySelector('{js_selector}');
+                        if (element) {{
+                            return {{
+                                exists: true,
+                                visible: element.offsetParent !== null,
+                                text: element.textContent || element.value || ''
+                            }};
+                        }}
+                    }} catch (e) {{
+                        // Try with ID if selector contains colon
+                        if ('{js_selector}'.includes(':')) {{
+                            var id = '{js_selector}'.replace(/^#/, '');
+                            var element = document.getElementById(id);
+                            if (element) {{
+                                return {{
+                                    exists: true,
+                                    visible: element.offsetParent !== null,
+                                    text: element.textContent || element.value || ''
+                                }};
+                            }}
+                        }}
+                    }}
+                    return {{ exists: false }};
+                }})()
+            """)
+            
+            if result and result.get('exists') and result.get('visible'):
+                logger.info(f"Found {description} via JavaScript fallback: {selector}")
+                # Return regular locator since JavaScript confirmed element exists
+                return page.locator(selector).first
+                
+        except Exception as js_e:
+            logger.debug(f"JavaScript fallback failed for {selector}: {js_e}")
+            continue
+    
     logger.warning(f"Could not find {description} using any provided selectors.")
     return None
 
@@ -657,6 +707,42 @@ def return_to_search_results(page, config: Dict[str, Any], logger: logging.Logge
         logger
     )
 
+    # JavaScript fallback for return button if CSS selectors failed
+    if not returned:
+        logger.warning("Return button CSS selectors failed. Trying JavaScript fallback...")
+        try:
+            js_return_selectors = [
+                "document.querySelector('input[value=\"Voltar\"]')",
+                "document.querySelector('button[onclick*=\"voltar\"i]')",
+                "document.querySelector('a[href*=\"PublicacaoList\"]')",
+                "document.querySelector('input[onclick*=\"PublicacaoList\"]')",
+                "document.querySelector('[title*=\"voltar\"i]')",
+                "document.querySelector('[alt*=\"voltar\"i]')"
+            ]
+            
+            for js_selector in js_return_selectors:
+                try:
+                    result = page.evaluate(f"""
+                        (() => {{
+                            var btn = {js_selector};
+                            if (btn) {{
+                                btn.click();
+                                return 'clicked';
+                            }}
+                            return 'not_found';
+                        }})()
+                    """)
+                    if result == 'clicked':
+                        returned = True
+                        logger.info(f"Return button clicked using JavaScript: {js_selector}")
+                        break
+                except Exception as js_e:
+                    logger.debug(f"JavaScript return click failed for {js_selector}: {js_e}")
+                    continue
+                    
+        except Exception as js_error:
+            logger.error(f"JavaScript return button fallback completely failed: {js_error}")
+
     if returned:
         try:
             logger.info("Waiting for search results page to reload after return click...")
@@ -723,6 +809,7 @@ def extract_process_id(row_text: str, logger: logging.Logger) -> Tuple[Optional[
 def attempt_download(page, button_selector: str, doc_name: str, save_dir: Path, config: Dict[str, Any], logger: logging.Logger) -> Optional[str]:
     """
     Attempts to click a download button and save the file.
+    Includes JavaScript fallback for container compatibility.
     
     Args:
         page: Playwright page object
@@ -738,13 +825,117 @@ def attempt_download(page, button_selector: str, doc_name: str, save_dir: Path, 
     logger.info(f"Attempting download for '{doc_name}' using button: {button_selector}")
     timeouts = config["timeouts"]
     download_path = None
+    button = None
+
+    # DEBUG: Dump HTML of document details page for debugging download buttons
+    try:
+        page_html = page.content()
+        debug_html_path = f"{config['temp_dir']}/debug_document_details_{doc_name.replace(' ', '_')[:50]}.html"
+        with open(debug_html_path, 'w', encoding='utf-8') as f:
+            f.write(page_html)
+        logger.info(f"DEBUG: Dumped document details page HTML to {debug_html_path}")
+        
+        # Also copy to debug_html directory for external access
+        try:
+            debug_external_path = f"/app/debug_html/debug_document_details_{doc_name.replace(' ', '_')[:50]}.html"
+            with open(debug_external_path, 'w', encoding='utf-8') as f:
+                f.write(page_html)
+            logger.info(f"DEBUG: Also saved HTML to external debug directory: {debug_external_path}")
+        except Exception as copy_error:
+            logger.warning(f"DEBUG: Could not copy to external debug directory: {copy_error}")
+        
+        # Also check for any buttons on the page
+        all_buttons = page.locator('input, button').all()
+        logger.info(f"DEBUG: Found {len(all_buttons)} button/input elements on document details page")
+        for i, btn in enumerate(all_buttons[:10]):  # Limit to first 10 for readability
+            try:
+                btn_id = btn.get_attribute('id') or ''
+                btn_value = btn.get_attribute('value') or ''
+                btn_type = btn.get_attribute('type') or ''
+                btn_onclick = btn.get_attribute('onclick') or ''
+                logger.info(f"DEBUG: Button {i}: id='{btn_id}', value='{btn_value}', type='{btn_type}', onclick='{btn_onclick[:100]}'")
+            except:
+                pass
+    except Exception as debug_error:
+        logger.warning(f"DEBUG: Failed to dump document details HTML: {debug_error}")
 
     try:
-        button = page.locator(button_selector).first # Assume first match is the one
+        # First try CSS selector approach
+        button = page.locator(button_selector).first
         expect(button).to_be_visible(timeout=timeouts["element_wait"])
         expect(button).to_be_enabled(timeout=timeouts["button_enable"])
-        logger.info(f"Download button '{button_selector}' is visible and enabled.")
+        logger.info(f"Download button '{button_selector}' found via CSS and is visible/enabled.")
+        
+    except Exception as css_error:
+        logger.warning(f"CSS selector failed for download button '{button_selector}': {css_error}")
+        logger.info("Trying JavaScript fallback for download button...")
+        
+        # JavaScript fallback for download buttons
+        try:
+            js_selectors = [
+                # Direct ID approach
+                f"document.getElementById('{button_selector.replace('#', '').replace('\\\\:', ':')}')",
+                # querySelector approaches with different escaping
+                f"document.querySelector('{button_selector.replace('\\\\:', ':')}')",
+                f"document.querySelector('{button_selector}')",
+                # Generic download button selectors
+                "document.querySelector('input[value=\"Download\"]')",
+                "document.querySelector('input[value=\"Baixar\"]')",
+                "document.querySelector('input[type=\"submit\"][value=\"Download\"]')",
+                "document.querySelector('input[type=\"submit\"][value=\"Baixar\"]')",
+                "document.querySelector('input[id*=\"download\"]')",
+                "document.querySelector('button[onclick*=\"download\"]')",
+                "document.querySelector('input[onclick*=\"download\"]')",
+                # Form-specific buttons
+                "document.querySelector('div#formularioDeCrud\\\\:download input')",
+                "document.querySelector('div[id*=\"download\"] input')",
+                "document.querySelector('div.actionButtons input[type=\"submit\"]')"
+            ]
+            
+            for js_selector in js_selectors:
+                try:
+                    result = page.evaluate(f"""
+                        (() => {{
+                            var btn = {js_selector};
+                            if (btn && !btn.disabled && btn.offsetParent !== null) {{
+                                return {{
+                                    found: true,
+                                    enabled: !btn.disabled,
+                                    visible: btn.offsetParent !== null,
+                                    id: btn.id || '',
+                                    value: btn.value || '',
+                                    type: btn.type || ''
+                                }};
+                            }}
+                            return {{ found: false }};
+                        }})()
+                    """)
+                    
+                    if result and result.get('found') and result.get('enabled') and result.get('visible'):
+                        logger.info(f"Found download button via JavaScript: {js_selector}")
+                        logger.info(f"Button details: {result}")
+                        # Use the original CSS selector for Playwright locator since JS confirmed it exists
+                        button = page.locator(button_selector).first
+                        break
+                        
+                except Exception as js_e:
+                    logger.debug(f"JavaScript selector failed {js_selector}: {js_e}")
+                    continue
+            
+            if not button:
+                logger.error(f"All JavaScript fallbacks failed for download button '{button_selector}'")
+                return None
+                
+        except Exception as js_error:
+            logger.error(f"JavaScript fallback completely failed for download button: {js_error}")
+            return None
 
+    # If we reach here, button should be available (either via CSS or JS fallback)
+    if not button:
+        logger.error(f"No download button found for '{doc_name}' using selector: {button_selector}")
+        return None
+        
+    try:
         # Sanitize doc_name for filename base
         safe_filename_base = re.sub(r'[\\/*?:"<>|]', '_', doc_name)[:150]
 
@@ -754,9 +945,45 @@ def attempt_download(page, button_selector: str, doc_name: str, save_dir: Path, 
             try:
                 # Use force=True cautiously, might hide issues
                 button.click(timeout=timeouts["element_wait"], force=True)
+                logger.info("Download button clicked successfully via Playwright")
             except Exception as click_error:
                 logger.warning(f"Standard click failed for {button_selector}: {click_error}. Trying JS click.")
-                page.evaluate(f"document.querySelector('{button_selector}').click()")
+                try:
+                    # JavaScript click fallback
+                    js_click_selectors = [
+                        f"document.querySelector('{button_selector.replace('\\\\:', ':')}')",
+                        f"document.getElementById('{button_selector.replace('#', '').replace('\\\\:', ':')}')",
+                        "document.querySelector('input[value=\"Download\"]')",
+                        "document.querySelector('input[value=\"Baixar\"]')",
+                        "document.querySelector('input[type=\"submit\"][value=\"Download\"]')",
+                        "document.querySelector('input[type=\"submit\"][value=\"Baixar\"]')"
+                    ]
+                    
+                    for js_click_selector in js_click_selectors:
+                        try:
+                            result = page.evaluate(f"""
+                                (() => {{
+                                    var btn = {js_click_selector};
+                                    if (btn && !btn.disabled) {{
+                                        btn.click();
+                                        return 'clicked';
+                                    }}
+                                    return 'not_found';
+                                }})()
+                            """)
+                            if result == 'clicked':
+                                logger.info(f"Download button clicked via JavaScript: {js_click_selector}")
+                                break
+                        except Exception as js_click_e:
+                            logger.debug(f"JavaScript click failed for {js_click_selector}: {js_click_e}")
+                            continue
+                    else:
+                        logger.error("All JavaScript click attempts failed")
+                        raise click_error
+                        
+                except Exception as js_error:
+                    logger.error(f"JavaScript click completely failed: {js_error}")
+                    raise click_error
 
         download = download_info.value
         suggested_filename = download.suggested_filename
@@ -846,7 +1073,40 @@ def get_document_details(page, index: int, table_selector: str, config: Dict[str
             doc_name = name_element.inner_text().strip()
             logger.info(f"Document name found: {doc_name}")
         else:
-             logger.warning(f"Document name element not found for row {row_num}.")
+            logger.warning(f"Document name element not found for row {row_num}. Trying JavaScript fallback...")
+            # JavaScript fallback for document name extraction
+            try:
+                js_selectors = [
+                    f"document.getElementById('{base_id}:{index}:j_id336')",
+                    f"document.querySelector('#{base_id}\\:{index}\\:j_id336')",
+                    f"document.querySelector('table#{base_id.replace(':', '\\:')} tbody tr:nth-child({row_num}) td:nth-child(2)')",
+                    f"document.querySelector('table#{base_id.replace(':', '\\:')} tr:nth-child({row_num}) td:nth-child(2)')"
+                ]
+                
+                for js_selector in js_selectors:
+                    try:
+                        result = page.evaluate(f"""
+                            (() => {{
+                                var element = {js_selector};
+                                if (element && element.textContent) {{
+                                    return element.textContent.trim();
+                                }}
+                                return null;
+                            }})()
+                        """)
+                        if result:
+                            doc_name = result
+                            logger.info(f"Document name found via JavaScript: {doc_name}")
+                            break
+                    except Exception as js_e:
+                        logger.debug(f"JavaScript selector failed {js_selector}: {js_e}")
+                        continue
+                        
+            except Exception as js_error:
+                logger.error(f"JavaScript fallback completely failed: {js_error}")
+                
+            if doc_name == "unknown_document":
+                logger.warning(f"All attempts failed for document name in row {row_num}")
 
     except Exception as e:
         logger.error(f"Error getting document name for row {row_num}: {e}")
@@ -935,10 +1195,41 @@ def process_document_row(page, index: int, table_selector: str, process_dir: Pat
     except PlaywrightTimeoutError:
         logger.warning("Network did not become idle after radio click, continuing...")
 
+    # Wait for download buttons to appear in the grupoButtonsInf area
+    logger.info("Waiting for download buttons to appear after radio selection...")
+    try:
+        # Wait for any button/input to appear in the download buttons area
+        download_area_selector = '#formularioDeCrud\\:grupoButtonsInf'
+        button_appeared = page.wait_for_selector(
+            f'{download_area_selector} input, {download_area_selector} button',
+            timeout=10000,
+            state='visible'
+        )
+        if button_appeared:
+            logger.info("Download buttons area populated successfully")
+            # Additional wait for any remaining AJAX
+            page.wait_for_timeout(1000)
+        else:
+            logger.warning("No buttons appeared in download area after radio selection")
+    except PlaywrightTimeoutError:
+        logger.warning("Timeout waiting for download buttons to appear, proceeding anyway...")
+
     # --- Attempt Download ---
     logger.info(f"Attempting download for document: {doc_name}")
+    
+    # Update download selectors to target the populated download area
+    updated_download_selectors = [
+        '#formularioDeCrud\\:grupoButtonsInf input[type="submit"]',
+        '#formularioDeCrud\\:grupoButtonsInf input[type="button"]', 
+        '#formularioDeCrud\\:grupoButtonsInf button',
+        '#formularioDeCrud\\:grupoButtonsInf input[value*="Download"]',
+        '#formularioDeCrud\\:grupoButtonsInf input[value*="Baixar"]',
+        '#formularioDeCrud\\:grupoButtonsInf input[onclick*="download"]',
+        '#formularioDeCrud\\:grupoButtonsInf input[onclick*="baixar"]'
+    ] + download_selectors  # Keep original selectors as fallback
+    
     downloaded_path = None
-    for btn_selector in download_selectors:
+    for btn_selector in updated_download_selectors:
         downloaded_path = attempt_download(
             page, 
             btn_selector, 
@@ -1062,15 +1353,15 @@ def process_publicacao_page(page, process_id: str, process_dir: Path, config: Di
             logger.info(f"--- Processing Publicacao Document Row {i+1}/{rows_count} ---")
             
             try:
-                # Get document name from second column (escape colons for CSS selector)
-                doc_name_selector = f"formularioDeCrud\\:arquivoProcessoTable\\:{i}\\:j_id324"
-                doc_name_element = page.locator(f'#{doc_name_selector}')
+                # Use the robust get_document_details function (same as Licitacao.seam pages)
+                table_selector = "#formularioDeCrud\\:arquivoProcessoTable"
+                doc_details = get_document_details(page, i, table_selector, config, logger)
+                doc_name = doc_details["name"]
                 
-                if doc_name_element.count() == 0:
+                if doc_name in ["unknown_document", "error_getting_name"]:
                     logger.warning(f"Document name not found for row {i+1}")
                     continue
                     
-                doc_name = doc_name_element.inner_text().strip()
                 logger.info(f"Document name: {doc_name}")
                 
                 # Skip if already processed
@@ -1079,32 +1370,49 @@ def process_publicacao_page(page, process_id: str, process_dir: Path, config: Di
                     continue
                 processed_doc_names.add(doc_name)
                 
-                # Step 1: Click document selector (the uncheck image area) (escape colons for CSS selector)
-                selector_cell_id = f"formularioDeCrud\\:arquivoProcessoTable\\:{i}\\:j_id321"
-                selector_cell = page.locator(f'#{selector_cell_id}')
+                # Use the radio selectors from get_document_details instead of hardcoded ones
+                radio_selectors = doc_details["radio_selectors"]
+                selector_element = None
                 
-                if selector_cell.count() == 0:
+                for selector in radio_selectors:
+                    try:
+                        element = page.locator(selector)
+                        if element.count() > 0:
+                            selector_element = element
+                            logger.info(f"Using radio selector: {selector}")
+                            break
+                    except Exception as e:
+                        logger.debug(f"Radio selector '{selector}' failed: {e}")
+                        continue
+                
+                if not selector_element:
                     logger.warning(f"Document selector not found for row {i+1}")
                     continue
                 
                 logger.info(f"Clicking document selector for row {i+1}")
                 safe_screenshot(page, f"publicacao_doc_{i+1}_before_select", config, logger)
                 
-                selector_cell.click()
+                selector_element.click()
                 logger.info(f"Clicked document selector for row {i+1}")
                 page.wait_for_timeout(config["timeouts"]["radio_click_wait"])
                 
-                # Step 2: Click download button
-                download_button_selector = 'div#formularioDeCrud\\:download input[value="Baixar"]'
-                download_button = page.locator(download_button_selector)
+                # Step 2: Use robust download button selectors from get_document_details
+                download_selectors = doc_details["download_selectors"]
+                download_button = None
                 
-                if download_button.count() == 0:
-                    logger.warning("Download button not found")
-                    continue
+                for selector in download_selectors:
+                    try:
+                        element = page.locator(selector)
+                        if element.count() > 0 and element.is_enabled():
+                            download_button = element
+                            logger.info(f"Using download button selector: {selector}")
+                            break
+                    except Exception as e:
+                        logger.debug(f"Download selector '{selector}' failed: {e}")
+                        continue
                 
-                # Check if download button is enabled
-                if not download_button.is_enabled():
-                    logger.warning(f"Download button not enabled for document {i+1}")
+                if not download_button:
+                    logger.warning("Download button not found or not enabled")
                     continue
                 
                 logger.info(f"Attempting download for document: {doc_name}")
@@ -1126,10 +1434,10 @@ def process_publicacao_page(page, process_id: str, process_dir: Path, config: Di
                 logger.info(f"Downloaded: {download_path}")
                 downloads_succeeded += 1
                 
-                # Step 3: Unselect the document (click selector again)
+                # Step 3: Unselect the document (click selector again to uncheck)
                 logger.info(f"Unselecting document {i+1}")
                 page.wait_for_timeout(500)  # Small pause before unselecting
-                selector_cell.click()
+                selector_element.click()  # Use the same element that was clicked for selection
                 logger.info(f"Unselected document {i+1}")
                 page.wait_for_timeout(config["timeouts"]["radio_click_wait"])
                 
@@ -1630,16 +1938,123 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
         safe_screenshot(page, f"{keyword}_4_date_selected", config, logger)
         page.wait_for_timeout(config["timeouts"]["short_pause"])
 
-        # Click search button
-        find_and_click_element(
+        # DEBUG: Dump HTML around search button area for debugging
+        try:
+            form_html = page.locator("#formularioDeCrud").inner_html()
+            debug_html_path = f"{config['temp_dir']}/debug_form_html_{keyword}.html"
+            with open(debug_html_path, 'w', encoding='utf-8') as f:
+                f.write(form_html)
+            logger.info(f"DEBUG: Dumped form HTML to {debug_html_path}")
+            
+            # Also check if search button exists with different selectors
+            search_buttons = page.locator('input[type="button"]').all()
+            logger.info(f"DEBUG: Found {len(search_buttons)} button elements on page")
+            for i, btn in enumerate(search_buttons):
+                try:
+                    btn_value = btn.get_attribute('value')
+                    btn_id = btn.get_attribute('id')
+                    btn_name = btn.get_attribute('name')
+                    logger.info(f"DEBUG: Button {i}: id='{btn_id}', value='{btn_value}', name='{btn_name}'")
+                except:
+                    pass
+        except Exception as e:
+            logger.warning(f"DEBUG: Could not dump HTML: {e}")
+
+        # Try multiple approaches to click the search button
+        search_clicked = False
+        
+        # Approach 1: Try standard selectors
+        selector_success = find_and_click_element(
             page, 
-            [config["selectors"]["search_button"], config["selectors"]["search_button_fallback"]], 
+            [
+                config["selectors"]["search_button"], 
+                config["selectors"]["search_button_fallback"],
+                config["selectors"]["search_button_fallback2"],
+                config["selectors"]["search_button_fallback3"]
+            ], 
             "Search Button",
             config,
             logger
         )
+        
+        if selector_success:
+            search_clicked = True
+            logger.info("Search button clicked using selectors")
+        else:
+            logger.warning("All selector-based clicks failed")
+        
+        # Approach 2: JavaScript-based click as fallback
+        if not search_clicked:
+            try:
+                logger.info("Attempting JavaScript-based search button click...")
+                # Try multiple JavaScript approaches
+                js_selectors = [
+                    "document.getElementById('formularioDeCrud:pesquisar')",
+                    "document.querySelector('input[value=\"Pesquisar\"]')",
+                    "document.querySelector('input[name=\"formularioDeCrud:pesquisar\"]')",
+                    "document.querySelector('#formularioDeCrud\\\\:pesquisar')"
+                ]
+                
+                for js_selector in js_selectors:
+                    try:
+                        result = page.evaluate(f"""
+                            (() => {{
+                                var btn = {js_selector};
+                                if (btn) {{
+                                    btn.click();
+                                    return 'clicked';
+                                }}
+                                return 'not_found';
+                            }})()
+                        """)
+                        if result == 'clicked':
+                            search_clicked = True
+                            logger.info(f"Search button clicked using JavaScript: {js_selector}")
+                            break
+                    except Exception as js_e:
+                        logger.warning(f"JavaScript click failed for {js_selector}: {js_e}")
+                        continue
+                        
+            except Exception as e:
+                logger.error(f"JavaScript-based click completely failed: {e}")
+        
+        # Approach 3: Force click using page coordinates if we can find the button
+        if not search_clicked:
+            try:
+                logger.info("Attempting coordinate-based click...")
+                # Get button coordinates and force click
+                button_box = page.evaluate("""
+                    (() => {
+                        var btn = document.getElementById('formularioDeCrud:pesquisar');
+                        if (btn) {
+                            var rect = btn.getBoundingClientRect();
+                            return {x: rect.left + rect.width/2, y: rect.top + rect.height/2, found: true};
+                        }
+                        return {found: false};
+                    })()
+                """)
+                
+                if button_box.get('found'):
+                    page.mouse.click(button_box['x'], button_box['y'])
+                    search_clicked = True
+                    logger.info(f"Search button clicked using coordinates: {button_box}")
+                else:
+                    logger.error("Could not find search button coordinates")
+                    
+            except Exception as e:
+                logger.error(f"Coordinate-based click failed: {e}")
+        
+        if not search_clicked:
+            logger.error("ALL SEARCH BUTTON CLICK METHODS FAILED!")
+        else:
+            logger.info("Search button successfully clicked!")
         logger.info("Clicked search button.")
         page.wait_for_load_state("networkidle", timeout=config["timeouts"]["search_results"])
+        
+        # Wait additional 2 seconds for search results to fully load before screenshot
+        import time
+        time.sleep(2)
+        logger.info("Waited 2 additional seconds for search results to load")
         safe_screenshot(page, f"{keyword}_5_search_results", config, logger)
 
         # Process search results and get tender data
@@ -1658,7 +2073,7 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
     return []  # Return empty list if errors occurred
 
 
-def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: str = None) -> Dict[str, Any]:
+def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: str = None, headless_mode: bool = None) -> Dict[str, Any]:
     """
     Main entry point for the CAGECE handler.
     
@@ -1681,8 +2096,13 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
     persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "cagece"
     state_manager = StateManager(str(persistent_state_dir), company_id)
     
-    # Override headless mode from parameter
-    config["headless_mode"] = headless_mode
+    # Use provided headless_mode parameter or auto-detect based on environment
+    if headless_mode is not None:
+        headless = headless_mode
+    else:
+        # Auto-detect headless mode based on environment (like COMPESA handler)
+        headless = os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
+    config["headless_mode"] = headless
     
     logger.info(f"CAGECE handler started for Company ID: {company_id}, Output Dir: {output_dir}")
     logger.info(f"Using keywords: {keywords}")

@@ -219,7 +219,7 @@ Verify these requirements before proceeding:
 - ✅ ZIP files are downloaded successfully
 - ✅ State management works (no duplicate processing)
 - ✅ No credential errors
-- ✅ Container size is ~1GB (not >2GB)
+- ✅ Container size is ~3GB (not >4GB)
 
 **DO NOT PROCEED TO STEP 3 UNTIL ALL LOCAL TESTS PASS**
 

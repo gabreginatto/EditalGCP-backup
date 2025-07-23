@@ -33,7 +33,7 @@ def get_company_config(company_id: str) -> dict | None:
     
     # Define keywords by type (much cleaner than repeating for each company)
     KEYWORD_TYPES = {
-        "TUBOS": ["polietileno", "tubo", "PEAD", "conexões", "tubulação"],
+        "TUBOS": ["tubo", "PEAD", "conexões", "tubulação"],
         "MEDIDORES": ["medidor", "hidrômetro", "hidrometro"],
         "POLIMEROS": ["polímero", "\\bPAM\\b", "acrilamida"],
         "DEFAULT": ["edital", "licitacao"]

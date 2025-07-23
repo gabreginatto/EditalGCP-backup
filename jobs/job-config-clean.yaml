@@ -8,9 +8,10 @@ spec:
       template:
         spec:
           serviceAccountName: masteraccount-editalgcp@editalgcp.iam.gserviceaccount.com
+          timeoutSeconds: 2400
           containers:
           - name: edital-processor
-            image: gcr.io/editalgcp/edital-gcp-job:latest
+            image: gcr.io/editalgcp/edital-gcp-job:cagece-no-duplicates
             resources:
               limits:
                 cpu: "2"

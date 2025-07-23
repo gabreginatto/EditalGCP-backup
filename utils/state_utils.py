@@ -14,19 +14,20 @@ from pathlib import Path
 from typing import Set, Optional
 import fcntl
 import time
+from google.cloud import storage
 
 logger = logging.getLogger(__name__)
 
 class StateManager:
     """
-    Centralized state management for tracking processed tenders.
+    Centralized state management for tracking processed tenders using Cloud Storage.
     
     Features:
     - Standardized file naming and structure
     - Atomic writes to prevent corruption
-    - File locking to prevent race conditions
+    - Cloud Storage persistence across container restarts
     - Automatic backup and recovery
-    - Organized storage in state/ subdirectory
+    - Organized storage in Cloud Storage bucket
     """
     
     def __init__(self, output_dir: str, company_id: str):
@@ -34,26 +35,27 @@ class StateManager:
         Initialize state manager for a specific company/handler.
         
         Args:
-            output_dir: Base output directory
+            output_dir: Base output directory (unused for Cloud Storage)
             company_id: Company identifier (e.g., "COPASA-TUBOS", "SANEPAR-MEDIDORES")
         """
-        self.output_dir = Path(output_dir)
         self.company_id = company_id
         
-        # Create state directory
-        self.state_dir = self.output_dir / "state"
-        self.state_dir.mkdir(parents=True, exist_ok=True)
+        # Initialize Cloud Storage client
+        self.storage_client = storage.Client()
+        self.bucket_name = "edital-state-bucket"
+        self.bucket = self.storage_client.bucket(self.bucket_name)
         
         # Standardized file naming: processed_{company_id}.json
-        self.state_file = self.state_dir / f"processed_{company_id.lower().replace('-', '_')}.json"
-        self.backup_file = self.state_dir / f"processed_{company_id.lower().replace('-', '_')}.backup.json"
+        company_folder = company_id.lower().replace('-', '_')
+        self.state_file_path = f"{company_folder}/processed_{company_folder}.json"
+        self.backup_file_path = f"{company_folder}/processed_{company_folder}.backup.json"
         
         logger.debug(f"StateManager initialized for {company_id}")
-        logger.debug(f"State file: {self.state_file}")
+        logger.debug(f"State file: gs://{self.bucket_name}/{self.state_file_path}")
     
     def load_processed(self) -> Set[str]:
         """
-        Load set of processed tender IDs from state file.
+        Load set of processed tender IDs from Cloud Storage.
         
         Returns:
             Set of processed tender ID strings
@@ -61,67 +63,63 @@ class StateManager:
         processed_set = set()
         
         # Try main state file first
-        if self._load_from_file(self.state_file, processed_set):
+        if self._load_from_blob(self.state_file_path, processed_set):
             return processed_set
             
         # Fall back to backup file
-        if self._load_from_file(self.backup_file, processed_set):
+        if self._load_from_blob(self.backup_file_path, processed_set):
             logger.warning(f"Loaded state from backup file for {self.company_id}")
             # Restore main file from backup
-            self._copy_file(self.backup_file, self.state_file)
+            self._copy_blob(self.backup_file_path, self.state_file_path)
             return processed_set
             
         logger.info(f"No existing state found for {self.company_id}, starting fresh")
         return processed_set
     
-    def _load_from_file(self, file_path: Path, processed_set: Set[str]) -> bool:
+    def _load_from_blob(self, blob_path: str, processed_set: Set[str]) -> bool:
         """
-        Attempt to load processed set from a specific file.
+        Attempt to load processed set from a specific Cloud Storage blob.
         
         Args:
-            file_path: Path to state file
+            blob_path: Path to state blob in Cloud Storage
             processed_set: Set to populate with loaded data
             
         Returns:
             True if successful, False otherwise
         """
         try:
-            if not file_path.exists():
+            blob = self.bucket.blob(blob_path)
+            if not blob.exists():
                 return False
                 
-            with open(file_path, 'r', encoding='utf-8') as f:
-                # Apply file lock for reading
-                fcntl.flock(f.fileno(), fcntl.LOCK_SH)
-                try:
-                    data = json.load(f)
-                    
-                    # Handle both old and new formats
-                    if isinstance(data, list):
-                        # Old simple array format
-                        processed_set.update(str(item) for item in data)
-                    elif isinstance(data, dict) and 'processed_items' in data:
-                        # New standardized format
-                        processed_set.update(str(item) for item in data['processed_items'])
-                    else:
-                        logger.warning(f"Unknown state file format in {file_path}")
-                        return False
-                        
-                    logger.info(f"Loaded {len(processed_set)} processed items for {self.company_id}")
-                    return True
-                    
-                finally:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            # Download blob content as text
+            blob_content = blob.download_as_text()
+            data = json.loads(blob_content)
+            
+            # Handle both old and new formats
+            if isinstance(data, list):
+                # Old simple array format
+                processed_set.update(str(item) for item in data)
+            elif isinstance(data, dict) and 'processed_items' in data:
+                # New standardized format
+                processed_set.update(str(item) for item in data['processed_items'])
+            else:
+                logger.warning(f"Unknown state file format in gs://{self.bucket_name}/{blob_path}")
+                return False
+                
+            logger.info(f"Loaded {len(processed_set)} processed items for {self.company_id}")
+            return True
                     
         except json.JSONDecodeError as e:
-            logger.error(f"Corrupted state file {file_path}: {e}")
+            logger.error(f"Corrupted state file gs://{self.bucket_name}/{blob_path}: {e}")
             return False
         except Exception as e:
-            logger.error(f"Error loading state from {file_path}: {e}")
+            logger.error(f"Error loading state from gs://{self.bucket_name}/{blob_path}: {e}")
             return False
     
     def save_processed(self, processed_set: Set[str]) -> bool:
         """
-        Save set of processed tender IDs to state file atomically.
+        Save set of processed tender IDs to Cloud Storage atomically.
         
         Args:
             processed_set: Set of processed tender ID strings
@@ -131,8 +129,9 @@ class StateManager:
         """
         try:
             # Create backup of current state file
-            if self.state_file.exists():
-                self._copy_file(self.state_file, self.backup_file)
+            main_blob = self.bucket.blob(self.state_file_path)
+            if main_blob.exists():
+                self._copy_blob(self.state_file_path, self.backup_file_path)
             
             # Prepare standardized data structure
             state_data = {
@@ -142,54 +141,35 @@ class StateManager:
                 "processed_items": sorted(list(processed_set))  # Sort for consistency
             }
             
-            # Write to temporary file first (atomic write)
-            temp_file = self.state_dir / f"temp_{self.company_id.lower().replace('-', '_')}.json"
-            
-            with open(temp_file, 'w', encoding='utf-8') as f:
-                # Apply exclusive lock for writing
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-                try:
-                    json.dump(state_data, f, indent=2, ensure_ascii=False)
-                    f.flush()
-                    os.fsync(f.fileno())  # Force write to disk
-                finally:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-            
-            # Atomic rename (replace old file)
-            temp_file.rename(self.state_file)
+            # Upload to Cloud Storage
+            json_content = json.dumps(state_data, indent=2, ensure_ascii=False)
+            main_blob.upload_from_string(json_content, content_type='application/json')
             
             logger.info(f"Saved state for {self.company_id}: {len(processed_set)} processed items")
             return True
             
         except Exception as e:
             logger.error(f"Error saving state for {self.company_id}: {e}")
-            # Clean up temp file if it exists
-            temp_file = self.state_dir / f"temp_{self.company_id.lower().replace('-', '_')}.json"
-            if temp_file.exists():
-                try:
-                    temp_file.unlink()
-                except:
-                    pass
             return False
     
-    def _copy_file(self, source: Path, destination: Path) -> bool:
+    def _copy_blob(self, source_path: str, destination_path: str) -> bool:
         """
-        Copy file safely.
+        Copy blob safely within Cloud Storage.
         
         Args:
-            source: Source file path
-            destination: Destination file path
+            source_path: Source blob path
+            destination_path: Destination blob path
             
         Returns:
             True if successful, False otherwise
         """
         try:
-            if source.exists():
-                import shutil
-                shutil.copy2(source, destination)
+            source_blob = self.bucket.blob(source_path)
+            if source_blob.exists():
+                self.bucket.copy_blob(source_blob, self.bucket, destination_path)
                 return True
         except Exception as e:
-            logger.warning(f"Could not copy {source} to {destination}: {e}")
+            logger.warning(f"Could not copy gs://{self.bucket_name}/{source_path} to gs://{self.bucket_name}/{destination_path}: {e}")
         return False
     
     def add_processed(self, tender_id: str) -> bool:
@@ -236,17 +216,21 @@ class StateManager:
         """
         try:
             processed_set = self.load_processed()
+            main_blob = self.bucket.blob(self.state_file_path)
+            backup_blob = self.bucket.blob(self.backup_file_path)
+            
             stats = {
                 "company_id": self.company_id,
                 "total_processed": len(processed_set),
-                "state_file_exists": self.state_file.exists(),
-                "backup_file_exists": self.backup_file.exists(),
-                "state_file_path": str(self.state_file)
+                "state_file_exists": main_blob.exists(),
+                "backup_file_exists": backup_blob.exists(),
+                "state_file_path": f"gs://{self.bucket_name}/{self.state_file_path}"
             }
             
-            if self.state_file.exists():
-                stats["state_file_size"] = self.state_file.stat().st_size
-                stats["last_modified"] = self.state_file.stat().st_mtime
+            if main_blob.exists():
+                main_blob.reload()
+                stats["state_file_size"] = main_blob.size
+                stats["last_modified"] = main_blob.time_created.timestamp()
             
             return stats
         except Exception as e:
@@ -256,10 +240,10 @@ class StateManager:
 
 def migrate_old_state_files(output_dir: str, company_id: str) -> bool:
     """
-    Migrate old state files to new standardized format.
+    Migrate old local state files to Cloud Storage.
     
     Args:
-        output_dir: Base output directory
+        output_dir: Base output directory containing old state files
         company_id: Company identifier
         
     Returns:
@@ -269,7 +253,7 @@ def migrate_old_state_files(output_dir: str, company_id: str) -> bool:
         output_path = Path(output_dir)
         state_manager = StateManager(output_dir, company_id)
         
-        # Look for old state files in main directory
+        # Look for old state files in local directories
         old_patterns = [
             f"processed_{company_id.lower()}.json",
             f"processed_{company_id.lower().replace('-', '_')}.json",
@@ -279,34 +263,41 @@ def migrate_old_state_files(output_dir: str, company_id: str) -> bool:
             "processed_compesa_acompanhamento.json"
         ]
         
-        for pattern in old_patterns:
-            old_file = output_path / pattern
-            if old_file.exists():
-                logger.info(f"Migrating old state file: {old_file}")
+        # Check both main directory and state subdirectory
+        search_paths = [output_path, output_path / "state"]
+        
+        for search_path in search_paths:
+            if not search_path.exists():
+                continue
                 
-                # Load old format
-                try:
-                    with open(old_file, 'r', encoding='utf-8') as f:
-                        old_data = json.load(f)
-                        
-                    processed_set = set()
-                    if isinstance(old_data, list):
-                        processed_set.update(str(item) for item in old_data)
-                    elif isinstance(old_data, dict):
-                        # Look for various key patterns
-                        for key in old_data:
-                            if 'processed' in key.lower() and isinstance(old_data[key], list):
-                                processed_set.update(str(item) for item in old_data[key])
+            for pattern in old_patterns:
+                old_file = search_path / pattern
+                if old_file.exists():
+                    logger.info(f"Migrating old state file: {old_file}")
                     
-                    # Save in new format
-                    if processed_set and state_manager.save_processed(processed_set):
-                        logger.info(f"Successfully migrated {len(processed_set)} items from {old_file}")
-                        # Rename old file to .migrated
-                        old_file.rename(old_file.with_suffix('.migrated'))
-                        return True
+                    # Load old format
+                    try:
+                        with open(old_file, 'r', encoding='utf-8') as f:
+                            old_data = json.load(f)
+                            
+                        processed_set = set()
+                        if isinstance(old_data, list):
+                            processed_set.update(str(item) for item in old_data)
+                        elif isinstance(old_data, dict):
+                            # Look for various key patterns
+                            for key in old_data:
+                                if 'processed' in key.lower() and isinstance(old_data[key], list):
+                                    processed_set.update(str(item) for item in old_data[key])
                         
-                except Exception as e:
-                    logger.warning(f"Could not migrate {old_file}: {e}")
+                        # Save to Cloud Storage
+                        if processed_set and state_manager.save_processed(processed_set):
+                            logger.info(f"Successfully migrated {len(processed_set)} items from {old_file} to Cloud Storage")
+                            # Rename old file to .migrated
+                            old_file.rename(old_file.with_suffix('.migrated'))
+                            return True
+                            
+                    except Exception as e:
+                        logger.warning(f"Could not migrate {old_file}: {e}")
         
         return True
         

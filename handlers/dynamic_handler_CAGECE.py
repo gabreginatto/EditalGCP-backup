@@ -70,8 +70,8 @@ def setup_logging(log_dir_path: str, company_id: str) -> logging.Logger:
     file_formatter = logging.Formatter('%(asctime)s - %(levelname)s - [%(name)s:%(lineno)d] - %(message)s')
     file_handler.setFormatter(file_formatter)
     
-    # Create console handler
-    console_handler = logging.StreamHandler(sys.stdout)
+    # Create console handler - send to stderr to keep stdout clean for JSON
+    console_handler = logging.StreamHandler(sys.stderr)
     console_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
     console_handler.setFormatter(console_formatter)
     
@@ -109,7 +109,7 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
         "screenshots_dir": str(downloads_dir / "debug" / "screenshots"),
         # State management now handled by StateManager
         "take_screenshots": True,
-        "headless_mode": True,  # Default to headless mode for production
+        "headless_mode": True,  # Headless mode for production
         "search_params": {
             "organization_label": "COMPANHIA DE AGUA E ESGOTO DO CEARA",
             "acquisition_nature_label": "EQUIPAMENTOS E MATERIAL PERMANENTE",
@@ -181,13 +181,14 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
             "doc_radio_fallback_span_img": '{table_selector} tbody tr:nth-child({row_num}) td:nth-child(1) span img'
         },
         "timeouts": { 
-            "navigation": 90000, "default_page": 60000, "default_expect": 30000,
-            "element_wait": 5000, "search_results": 30000, "button_enable": 15000,
-            "download": 60000, "details_load": 20000, "network_idle": 20000,
-            "short_pause": 800, "calendar_popup": 7000, "calendar_day_click": 3000,
-            "calendar_apply_click": 3000, "radio_click_wait": 2000,
-            "details_render_wait": 7000, "return_navigation": 20000,
-            "return_element_wait": 15000
+            # CONTAINER DEBUGGING: Reduced timeouts for faster feedback
+            "navigation": 30000, "default_page": 20000, "default_expect": 10000,
+            "element_wait": 5000, "search_results": 10000, "button_enable": 8000,
+            "download": 15000, "details_load": 10000, "network_idle": 8000,
+            "short_pause": 500, "calendar_popup": 4000, "calendar_day_click": 2000,
+            "calendar_apply_click": 2000, "radio_click_wait": 1000,
+            "details_render_wait": 4000, "return_navigation": 8000,
+            "return_element_wait": 5000
         },
         "calendar_months_pt": [
             'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
@@ -844,18 +845,91 @@ def attempt_download(page, button_selector: str, doc_name: str, save_dir: Path, 
         except Exception as copy_error:
             logger.warning(f"DEBUG: Could not copy to external debug directory: {copy_error}")
         
-        # Also check for any buttons on the page
-        all_buttons = page.locator('input, button').all()
-        logger.info(f"DEBUG: Found {len(all_buttons)} button/input elements on document details page")
-        for i, btn in enumerate(all_buttons[:10]):  # Limit to first 10 for readability
+        # ENHANCED: Comprehensive button analysis for container debugging
+        all_buttons = page.locator('input, button, a[href*="download"], div[onclick*="download"]').all()
+        logger.info(f"DEBUG: Found {len(all_buttons)} button/input/link elements on document details page")
+        
+        # Log ALL buttons, not just first 10
+        for i, btn in enumerate(all_buttons):
             try:
                 btn_id = btn.get_attribute('id') or ''
                 btn_value = btn.get_attribute('value') or ''
                 btn_type = btn.get_attribute('type') or ''
                 btn_onclick = btn.get_attribute('onclick') or ''
-                logger.info(f"DEBUG: Button {i}: id='{btn_id}', value='{btn_value}', type='{btn_type}', onclick='{btn_onclick[:100]}'")
-            except:
-                pass
+                btn_class = btn.get_attribute('class') or ''
+                btn_name = btn.get_attribute('name') or ''
+                btn_href = btn.get_attribute('href') or ''
+                btn_text = btn.inner_text()[:100] if btn.is_visible() else '[HIDDEN]'
+                btn_tag = btn.evaluate('el => el.tagName') or ''
+                btn_parent = btn.evaluate('el => el.parentElement?.id || el.parentElement?.className || "unknown"') or ''
+                
+                logger.info(f"DEBUG: Button {i}: tag='{btn_tag}', id='{btn_id}', value='{btn_value}', type='{btn_type}', class='{btn_class}', name='{btn_name}', href='{btn_href}', text='{btn_text}', parent='{btn_parent}', onclick='{btn_onclick[:100]}'")
+            except Exception as btn_error:
+                logger.warning(f"DEBUG: Could not analyze button {i}: {btn_error}")
+        
+        # ENHANCED: Specific grupoButtonsInf area analysis
+        try:
+            grupo_area = page.locator('#formularioDeCrud\\:grupoButtonsInf')
+            if grupo_area.count() > 0:
+                grupo_html = grupo_area.inner_html()
+                logger.info(f"DEBUG: grupoButtonsInf area HTML: {grupo_html[:500]}")
+                grupo_buttons = grupo_area.locator('input, button, a').all()
+                logger.info(f"DEBUG: Found {len(grupo_buttons)} elements specifically in grupoButtonsInf")
+                for i, btn in enumerate(grupo_buttons):
+                    try:
+                        btn_details = {
+                            'tag': btn.evaluate('el => el.tagName'),
+                            'id': btn.get_attribute('id'),
+                            'value': btn.get_attribute('value'),
+                            'type': btn.get_attribute('type'),
+                            'onclick': btn.get_attribute('onclick'),
+                            'visible': btn.is_visible(),
+                            'enabled': btn.is_enabled() if btn.is_visible() else False
+                        }
+                        logger.info(f"DEBUG: grupoButtonsInf Button {i}: {btn_details}")
+                    except Exception as e:
+                        logger.warning(f"DEBUG: Could not analyze grupoButtonsInf button {i}: {e}")
+            else:
+                logger.warning("DEBUG: grupoButtonsInf area not found!")
+        except Exception as grupo_error:
+            logger.warning(f"DEBUG: Error analyzing grupoButtonsInf area: {grupo_error}")
+        
+        # ENHANCED: Check for dynamically loaded content
+        try:
+            # Wait for any pending AJAX requests
+            page.wait_for_timeout(2000)
+            logger.info("DEBUG: Waited 2 seconds for dynamic content")
+            
+            # Check if any download-related elements appear after waiting
+            download_candidates = page.locator('[value*="baixar"], [value*="download"], [onclick*="baixar"], [onclick*="download"], [href*="download"], [class*="download"]').all()
+            logger.info(f"DEBUG: After waiting, found {len(download_candidates)} potential download elements")
+            for i, candidate in enumerate(download_candidates):
+                try:
+                    candidate_details = {
+                        'tag': candidate.evaluate('el => el.tagName'),
+                        'id': candidate.get_attribute('id'),
+                        'value': candidate.get_attribute('value'),
+                        'href': candidate.get_attribute('href'),
+                        'onclick': candidate.get_attribute('onclick'),
+                        'text': candidate.inner_text()[:100],
+                        'visible': candidate.is_visible()
+                    }
+                    logger.info(f"DEBUG: Download candidate {i}: {candidate_details}")
+                except Exception as e:
+                    logger.warning(f"DEBUG: Could not analyze download candidate {i}: {e}")
+                    
+        except Exception as dynamic_error:
+            logger.warning(f"DEBUG: Error checking dynamic content: {dynamic_error}")
+        
+        # ENHANCED: Save focused HTML sections for manual analysis
+        try:
+            form_html = page.locator('#formularioDeCrud').inner_html()
+            focused_html_path = f"{config['temp_dir']}/debug_form_focused_{doc_name.replace(' ', '_')[:50]}.html"
+            with open(focused_html_path, 'w', encoding='utf-8') as f:
+                f.write(form_html)
+            logger.info(f"DEBUG: Saved focused form HTML to {focused_html_path}")
+        except Exception as form_error:
+            logger.warning(f"DEBUG: Could not save focused form HTML: {form_error}")
     except Exception as debug_error:
         logger.warning(f"DEBUG: Failed to dump document details HTML: {debug_error}")
 
@@ -872,11 +946,15 @@ def attempt_download(page, button_selector: str, doc_name: str, save_dir: Path, 
         
         # JavaScript fallback for download buttons
         try:
+            # Pre-compute the selector strings to avoid backslash issues in f-strings
+            clean_id_selector = button_selector.replace('#', '').replace('\\:', ':')
+            clean_query_selector = button_selector.replace('\\:', ':')
+            
             js_selectors = [
                 # Direct ID approach
-                f"document.getElementById('{button_selector.replace('#', '').replace('\\\\:', ':')}')",
+                f"document.getElementById('{clean_id_selector}')",
                 # querySelector approaches with different escaping
-                f"document.querySelector('{button_selector.replace('\\\\:', ':')}')",
+                f"document.querySelector('{clean_query_selector}')",
                 f"document.querySelector('{button_selector}')",
                 # Generic download button selectors
                 "document.querySelector('input[value=\"Download\"]')",
@@ -950,9 +1028,12 @@ def attempt_download(page, button_selector: str, doc_name: str, save_dir: Path, 
                 logger.warning(f"Standard click failed for {button_selector}: {click_error}. Trying JS click.")
                 try:
                     # JavaScript click fallback
+                    clean_click_selector = button_selector.replace('\\:', ':')
+                    clean_click_id = button_selector.replace('#', '').replace('\\:', ':')
+                    
                     js_click_selectors = [
-                        f"document.querySelector('{button_selector.replace('\\\\:', ':')}')",
-                        f"document.getElementById('{button_selector.replace('#', '').replace('\\\\:', ':')}')",
+                        f"document.querySelector('{clean_click_selector}')",
+                        f"document.getElementById('{clean_click_id}')",
                         "document.querySelector('input[value=\"Download\"]')",
                         "document.querySelector('input[value=\"Baixar\"]')",
                         "document.querySelector('input[type=\"submit\"][value=\"Download\"]')",
@@ -1076,12 +1157,16 @@ def get_document_details(page, index: int, table_selector: str, config: Dict[str
             logger.warning(f"Document name element not found for row {row_num}. Trying JavaScript fallback...")
             # JavaScript fallback for document name extraction
             try:
-                js_selectors = [
-                    f"document.getElementById('{base_id}:{index}:j_id336')",
-                    f"document.querySelector('#{base_id}\\:{index}\\:j_id336')",
-                    f"document.querySelector('table#{base_id.replace(':', '\\:')} tbody tr:nth-child({row_num}) td:nth-child(2)')",
-                    f"document.querySelector('table#{base_id.replace(':', '\\:')} tr:nth-child({row_num}) td:nth-child(2)')"
-                ]
+                # Pre-compute selectors to avoid backslash issues in f-strings
+                escaped_base_id = base_id.replace(':', '\\:')
+                
+                # Build selectors without backslashes in f-strings
+                selector1 = f"document.getElementById('{base_id}:{index}:j_id336')"
+                selector2 = f"document.querySelector('#{base_id}:{index}:j_id336')"
+                selector3 = f"document.querySelector('table#{escaped_base_id} tbody tr:nth-child({row_num}) td:nth-child(2)')"
+                selector4 = f"document.querySelector('table#{escaped_base_id} tr:nth-child({row_num}) td:nth-child(2)')"
+                
+                js_selectors = [selector1, selector2, selector3, selector4]
                 
                 for js_selector in js_selectors:
                     try:
@@ -1202,7 +1287,7 @@ def process_document_row(page, index: int, table_selector: str, process_dir: Pat
         download_area_selector = '#formularioDeCrud\\:grupoButtonsInf'
         button_appeared = page.wait_for_selector(
             f'{download_area_selector} input, {download_area_selector} button',
-            timeout=10000,
+            timeout=timeouts["button_enable"],
             state='visible'
         )
         if button_appeared:
@@ -1217,19 +1302,56 @@ def process_document_row(page, index: int, table_selector: str, process_dir: Pat
     # --- Attempt Download ---
     logger.info(f"Attempting download for document: {doc_name}")
     
-    # Update download selectors to target the populated download area
-    updated_download_selectors = [
+    # ENHANCED: Container-specific download selectors based on debugging
+    container_download_selectors = [
+        # Original selectors targeting grupoButtonsInf
         '#formularioDeCrud\\:grupoButtonsInf input[type="submit"]',
         '#formularioDeCrud\\:grupoButtonsInf input[type="button"]', 
         '#formularioDeCrud\\:grupoButtonsInf button',
         '#formularioDeCrud\\:grupoButtonsInf input[value*="Download"]',
         '#formularioDeCrud\\:grupoButtonsInf input[value*="Baixar"]',
         '#formularioDeCrud\\:grupoButtonsInf input[onclick*="download"]',
-        '#formularioDeCrud\\:grupoButtonsInf input[onclick*="baixar"]'
-    ] + download_selectors  # Keep original selectors as fallback
+        '#formularioDeCrud\\:grupoButtonsInf input[onclick*="baixar"]',
+        
+        # Additional container-specific patterns
+        'input[value="Download"]',
+        'input[value="Baixar"]', 
+        'button[onclick*="download"]',
+        'input[onclick*="download"]',
+        'a[href*="download"]',
+        'input[name*="download"]',
+        'input[id*="download"]',
+        'input[class*="download"]',
+        
+        # Form-specific patterns that might work in containers
+        '#formularioDeCrud input[type="submit"]:not([value="Pesquisar"]):not([value="Visualizar"]):not([value="Retornar para Pesquisa"])',
+        '#formularioDeCrud input[type="button"]:not([value="Pesquisar"]):not([value="Visualizar"]):not([value="Retornar para Pesquisa"])',
+        
+        # Dynamic ID patterns common in JSF applications  
+        'input[name^="formularioDeCrud:j_id"][type="submit"]',
+        'input[id^="formularioDeCrud:j_id"][type="submit"]',
+        'input[name^="formularioDeCrud:download"]',
+        'input[id^="formularioDeCrud:download"]',
+        
+        # Generic patterns as last resort
+        'form input[type="submit"]:visible',
+        'form input[type="button"]:visible',
+        'form button:visible'
+    ]
     
+    # Combine with original selectors
+    updated_download_selectors = container_download_selectors + download_selectors
+    
+    # ENHANCED: Add timeout protection to prevent infinite loops
+    max_download_attempts = len(updated_download_selectors)
+    download_attempt_count = 0
     downloaded_path = None
+    
+    logger.info(f"DEBUG: Starting download attempts with {max_download_attempts} different selectors")
+    
     for btn_selector in updated_download_selectors:
+        download_attempt_count += 1
+        logger.info(f"DEBUG: Download attempt {download_attempt_count}/{max_download_attempts} using selector: {btn_selector}")
         downloaded_path = attempt_download(
             page, 
             btn_selector, 
@@ -1244,10 +1366,15 @@ def process_document_row(page, index: int, table_selector: str, process_dir: Pat
         else:
             logger.info(f"Download attempt failed with selector: {btn_selector}. Trying next.")
 
+    # ENHANCED: Graceful exit with comprehensive debugging info
     if not downloaded_path:
-        logger.error(f"Failed to download document: {doc_name} after trying all selectors.")
+        logger.warning(f"CONTAINER DEBUG: Failed to download document '{doc_name}' after trying {download_attempt_count} selectors.")
+        logger.warning(f"CONTAINER DEBUG: This document may not have download buttons available in the container environment.")
+        logger.warning(f"CONTAINER DEBUG: Check the comprehensive debug logs above to identify the correct selector for container environment.")
+        logger.info(f"CONTAINER DEBUG: Skipping document '{doc_name}' and continuing to next document...")
+        # Return False to indicate no download, but continue processing (don't raise exception)
         safe_screenshot(page, f"failed_download_{doc_name[:20]}_{index + 1}", config, logger)
-        # Decide whether to continue processing other documents or stop
+        return False
 
     # --- Deselect Radio (if needed for specific table type) ---
     if is_arquivo_processo and radio_clicked: # Only deselect if it's the special table AND we successfully clicked it initially
@@ -1645,9 +1772,6 @@ def process_search_results(page, config: Dict[str, Any], logger: logging.Logger,
     timeouts = config["timeouts"]
     processed_tenders = []  # List to hold processed tender data
     
-    # Load processed IDs from StateManager
-    processed_ids = state_manager.load_processed()
-    
     # Track IDs processed in this session to prevent reprocessing within a run
     session_processed_ids = set()
 
@@ -1746,9 +1870,9 @@ def process_search_results(page, config: Dict[str, Any], logger: logging.Logger,
                         tender_title = f"Title for Process {process_id or 'Unknown'}"
                     
                     if process_id:
-                        # Check if already processed in JSON OR in this session
-                        if process_id in processed_ids:
-                            logger.info(f"Process ID {process_id} already in JSON, skipping.")
+                        # Check if already processed using StateManager (same as COPASA)
+                        if state_manager.is_processed(process_id):
+                            logger.info(f"Process ID {process_id} already processed, skipping.")
                             processed_row_count += 1  # Still count as processed
                             continue
                             
@@ -1801,6 +1925,7 @@ def process_search_results(page, config: Dict[str, Any], logger: logging.Logger,
                 
                 # Only save to StateManager and increment count if processing was successful
                 if successful:
+                    # Save to state (same as COPASA)
                     state_manager.add_processed(process_id)
                     session_processed_ids.add(process_id)
                     
@@ -1879,16 +2004,26 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
     Returns:
         List of tender dictionaries
     """
-    logger.info(f"Processing CAGECE with keyword: {keyword}")
+    logger.info(f"🔍 DEBUG: Starting process_single_keyword for: {keyword}")
+    logger.info(f"🔧 DEBUG: Page URL before processing: {page.url if page else 'Page is None'}")
+    logger.info(f"🔧 DEBUG: Page closed status: {page.is_closed() if page else 'Page is None'}")
+    
     # Create a config copy for this keyword
     keyword_config = config.copy()
     keyword_config['search_params'] = config['search_params'].copy()
     keyword_config['search_params']['object_keyword'] = keyword
 
     try:
+        logger.info(f"🌐 DEBUG: Navigating to target URL: {config['target_url']}")
+        logger.info(f"🔧 DEBUG: Navigation timeout: {config['timeouts']['navigation']}ms")
+        
         page.goto(config["target_url"], timeout=config["timeouts"]["navigation"])
-        logger.info(f"Navigated to {config['target_url']}")
+        logger.info(f"✅ DEBUG: Successfully navigated to {config['target_url']}")
+        logger.info(f"🔧 DEBUG: Current page URL: {page.url}")
+        logger.info(f"🔧 DEBUG: Page title: {page.title()}")
+        
         safe_screenshot(page, f"{keyword}_0_initial_page", config, logger)
+        logger.info(f"📸 DEBUG: Initial page screenshot taken for keyword: {keyword}")
 
         # Fill organization dropdown
         select_dropdown_option_by_label(
@@ -1900,7 +2035,6 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
         )
         logger.info(f"Selected organization: {config['search_params']['organization_label']}")
         page.wait_for_timeout(config["timeouts"]["short_pause"])
-        safe_screenshot(page, f"{keyword}_1_organization_selected", config, logger)
 
         # Fill acquisition nature dropdown
         select_dropdown_option_by_label(
@@ -1912,7 +2046,6 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
         )
         logger.info(f"Selected acquisition nature: {config['search_params']['acquisition_nature_label']}")
         page.wait_for_timeout(config["timeouts"]["short_pause"])
-        safe_screenshot(page, f"{keyword}_2_acquisition_nature_selected", config, logger)
 
         # Fill object (keyword) - try primary first with fast timeout
         try:
@@ -1921,7 +2054,6 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
             logger.warning("Primary object input timed out, trying fallback.")
             page.locator(config["selectors"]["object_input_fallback"]).fill(keyword, timeout=5000)
         logger.info(f"Filled object with keyword: {keyword}")
-        safe_screenshot(page, f"{keyword}_3_object_filled", config, logger)
 
         # Select Date (e.g., from Jan 1st of current year)
         start_date_params = config["search_params"]["start_date"]
@@ -1935,30 +2067,9 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
             logger
         )
         logger.info(f"Selected start date: {start_date_params['day']}/{start_date_params['month']+1}/{start_date_params['year']}")
-        safe_screenshot(page, f"{keyword}_4_date_selected", config, logger)
         page.wait_for_timeout(config["timeouts"]["short_pause"])
 
-        # DEBUG: Dump HTML around search button area for debugging
-        try:
-            form_html = page.locator("#formularioDeCrud").inner_html()
-            debug_html_path = f"{config['temp_dir']}/debug_form_html_{keyword}.html"
-            with open(debug_html_path, 'w', encoding='utf-8') as f:
-                f.write(form_html)
-            logger.info(f"DEBUG: Dumped form HTML to {debug_html_path}")
-            
-            # Also check if search button exists with different selectors
-            search_buttons = page.locator('input[type="button"]').all()
-            logger.info(f"DEBUG: Found {len(search_buttons)} button elements on page")
-            for i, btn in enumerate(search_buttons):
-                try:
-                    btn_value = btn.get_attribute('value')
-                    btn_id = btn.get_attribute('id')
-                    btn_name = btn.get_attribute('name')
-                    logger.info(f"DEBUG: Button {i}: id='{btn_id}', value='{btn_value}', name='{btn_name}'")
-                except:
-                    pass
-        except Exception as e:
-            logger.warning(f"DEBUG: Could not dump HTML: {e}")
+        # Skip debug HTML dumping for production performance
 
         # Try multiple approaches to click the search button
         search_clicked = False
@@ -2091,21 +2202,33 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
     config = get_dynamic_config(output_dir, company_id)
     logger = setup_logging(config['logs_dir'], company_id)
     
-    # Initialize new state management system with persistent directory
+    # Initialize new state management system with persistent directory (same as COPASA)
     from pathlib import Path
     persistent_state_dir = Path(__file__).parent.parent / "utils" / "persistent_state" / "cagece"
+    persistent_state_dir.mkdir(parents=True, exist_ok=True)
     state_manager = StateManager(str(persistent_state_dir), company_id)
     
     # Use provided headless_mode parameter or auto-detect based on environment
     if headless_mode is not None:
         headless = headless_mode
     else:
-        # Auto-detect headless mode based on environment (like COMPESA handler)
-        headless = os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
+        # Force headless mode in Docker/container environment
+        headless = True  # Always use headless mode in containers
     config["headless_mode"] = headless
     
-    logger.info(f"CAGECE handler started for Company ID: {company_id}, Output Dir: {output_dir}")
-    logger.info(f"Using keywords: {keywords}")
+    logger.info(f"Browser headless mode: {headless}")
+    
+    logger.info(f"🚀 CAGECE handler started for Company ID: {company_id}, Output Dir: {output_dir}")
+    logger.info(f"📋 Using keywords: {keywords}")
+    
+    # DEBUG: Log environment information
+    import os, platform
+    logger.info(f"🔧 DEBUG Environment Info:")
+    logger.info(f"   Platform: {platform.platform()}")
+    logger.info(f"   Python version: {platform.python_version()}")
+    logger.info(f"   Display: {os.environ.get('DISPLAY', 'None')}")
+    logger.info(f"   HEADLESS env: {os.environ.get('HEADLESS', 'None')}")
+    logger.info(f"   Container: {'Yes' if os.path.exists('/.dockerenv') else 'No'}")
     
     if not keywords:
         logger.warning("No keywords provided to CAGECE handler.")
@@ -2133,17 +2256,53 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
     overall_success = False
     error_message = None
 
+    logger.info("🌐 DEBUG: Starting Playwright browser launch sequence...")
+    
     with sync_playwright() as p:
         try:
-            browser = p.chromium.launch(headless=config["headless_mode"])
+            logger.info("🔧 DEBUG: Playwright instance created successfully")
+            logger.info(f"🔧 DEBUG: Launching browser in headless mode: {config['headless_mode']}")
+            
+            browser_args = [
+                '--no-sandbox',
+                '--disable-setuid-sandbox',
+                '--disable-dev-shm-usage',
+                '--disable-extensions',
+                '--disable-gpu',
+                '--disable-background-timer-throttling',
+                '--disable-backgrounding-occluded-windows',
+                '--disable-renderer-backgrounding'
+            ]
+            logger.info(f"🔧 DEBUG: Browser args: {browser_args}")
+            
+            browser = p.chromium.launch(
+                headless=config["headless_mode"],
+                args=browser_args
+            )
+            logger.info("✅ DEBUG: Browser launched successfully!")
+            
+            logger.info("🔧 DEBUG: Creating browser context...")
             context = browser.new_context(
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
                 viewport={'width': 1920, 'height': 1080},  # Common desktop resolution
                 ignore_https_errors=True,  # Bypass SSL certificate errors
                 accept_downloads=True  # Allow file downloads
             )
+            logger.info("✅ DEBUG: Browser context created successfully!")
+            
             context.set_default_timeout(config["timeouts"]["default_page"])
+            logger.info(f"🔧 DEBUG: Set default timeout to {config['timeouts']['default_page']}ms")
+            
             page = context.new_page()
+            logger.info("✅ DEBUG: New page created successfully!")
+            
+            # DEBUG: Take initial screenshot
+            try:
+                initial_screenshot = os.path.join(config["screenshots_dir"], "debug_initial_browser.png")
+                page.screenshot(path=initial_screenshot)
+                logger.info(f"📸 DEBUG: Initial browser screenshot saved: {initial_screenshot}")
+            except Exception as screenshot_error:
+                logger.warning(f"⚠️ DEBUG: Could not take initial screenshot: {screenshot_error}")
 
             for keyword in keywords:
                 logger.info(f"Processing keyword: {keyword}")
@@ -2179,15 +2338,35 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
             browser.close()
             
         except Exception as e:
-            logger.critical(f"Critical error in CAGECE handler: {e}", exc_info=True)
+            import traceback
+            logger.critical(f"❌ CRITICAL ERROR in CAGECE handler: {e}")
+            logger.critical(f"❌ DEBUG: Error type: {type(e).__name__}")
+            logger.critical(f"❌ DEBUG: Error args: {e.args}")
+            logger.critical(f"❌ DEBUG: Full traceback:")
+            for line in traceback.format_exc().split('\n'):
+                if line.strip():
+                    logger.critical(f"   {line}")
+            
             overall_success = False
-            error_message = f"Critical error: {e}"
+            error_message = f"Critical error: {type(e).__name__}: {e}"
+            
+            # DEBUG: Try to capture any browser state if possible
+            try:
+                if 'page' in locals() and page and not page.is_closed():
+                    error_screenshot = os.path.join(config["screenshots_dir"], "debug_error_state.png")
+                    page.screenshot(path=error_screenshot)
+                    logger.info(f"📸 DEBUG: Error state screenshot saved: {error_screenshot}")
+            except Exception as screenshot_error:
+                logger.warning(f"⚠️ DEBUG: Could not take error screenshot: {screenshot_error}")
+            
             # Ensure browser is closed even if an error occurs
             if 'browser' in locals() and browser:
                 try:
+                    logger.info("🔧 DEBUG: Closing browser after error...")
                     browser.close()
-                except Exception:
-                    pass
+                    logger.info("✅ DEBUG: Browser closed successfully after error")
+                except Exception as close_error:
+                    logger.warning(f"⚠️ DEBUG: Error closing browser: {close_error}")
 
     # Prepare final result in required format
     result = {
@@ -2225,5 +2404,15 @@ if __name__ == "__main__":
         notion_database_id=args.notion_database_id,
         headless_mode=args.headless
     )
+    
+    # Save result to file for job processor to read
+    result_file_path = os.path.join(args.output_dir, f"handler_output_{args.company_id}_results.json")
+    os.makedirs(args.output_dir, exist_ok=True)
+    try:
+        with open(result_file_path, 'w', encoding='utf-8') as f:
+            json.dump(result, f, indent=2, ensure_ascii=False)
+        print(f"Handler results saved to: {result_file_path}")
+    except Exception as e:
+        print(f"Warning: Could not save results to file: {e}")
     
     print(json.dumps(result, indent=2))

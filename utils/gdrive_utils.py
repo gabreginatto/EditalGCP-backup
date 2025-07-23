@@ -85,7 +85,8 @@ def upload_file_to_gdrive(service, file_path: str, folder_id: str, file_name: st
         file = service.files().create(
             body=file_metadata,
             media_body=media,
-            fields='id'
+            fields='id',
+            supportsAllDrives=True
         ).execute()
         return file.get('id')
     except HttpError as error:
@@ -119,7 +120,8 @@ def create_folder(service, folder_name: str, parent_folder_id: str) -> str:
         }
         folder = service.files().create(
             body=folder_metadata,
-            fields='id'
+            fields='id',
+            supportsAllDrives=True
         ).execute()
         return folder.get('id')
     except HttpError as error:
@@ -148,10 +150,10 @@ def create_shareable_link(service, file_id: str, role: str = 'reader', type: str
             'type': type,
             'role': role
         }
-        service.permissions().create(fileId=file_id, body=permission).execute()
+        service.permissions().create(fileId=file_id, body=permission, supportsAllDrives=True).execute()
         
         # Retrieve the file metadata to get the webViewLink
-        file_metadata = service.files().get(fileId=file_id, fields='webViewLink').execute()
+        file_metadata = service.files().get(fileId=file_id, fields='webViewLink', supportsAllDrives=True).execute()
         return file_metadata.get('webViewLink')
     except HttpError as error:
         raise GDriveError(f"An API error occurred while creating shareable link: {error}") from error
@@ -207,7 +209,7 @@ def create_folder_in_gdrive(service, folder_name: str, parent_folder_id: str) ->
         
         # First, check if folder already exists
         query = f"name='{folder_name}' and parents in '{clean_parent_id}' and mimeType='application/vnd.google-apps.folder' and trashed=false"
-        results = service.files().list(q=query, fields="files(id, name)").execute()
+        results = service.files().list(q=query, fields="files(id, name)", supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
         items = results.get('files', [])
         
         if items:

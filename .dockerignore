@@ -94,6 +94,9 @@ zip_files/
 *.md
 analysis_output/
 
+# Persistent state files (should be empty in container, managed by Cloud Run)
+utils/persistent_state/
+
 # Node modules if any
 node_modules/
 npm-debug.log*

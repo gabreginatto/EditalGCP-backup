@@ -11,7 +11,7 @@ spec:
           timeoutSeconds: 2400
           containers:
           - name: edital-processor
-            image: gcr.io/editalgcp/edital-gcp-job:cagece-no-duplicates
+            image: gcr.io/editalgcp/edital-gcp-job:latest
             resources:
               limits:
                 cpu: "2"

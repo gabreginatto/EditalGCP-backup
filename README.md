@@ -444,3 +444,23 @@ Notion Button → Webhook Service → Cloud Run Job → Handler → Analyzer →
 ## 🤝 Support
 
 For issues, feature requests, or contributions, please refer to the project's issue tracker or contact the development team.
+
+
+  python /Users/gabrielreginatto/Desktop/Code/EditalGCP/monitor.py \
+    --webhook-url "https://YOUR_WEBHOOK_SERVICE_URL/webhook/sanepar-polimeros" \
+    --auth-token "YOUR_FLASK_APP_SECURITY_TOKEN" \
+    --json-payload '{"company_id": "SANEPAR-POLIMEROS"}' \
+    --service-name "edital-gcp-processor" \
+    --region "us-central1" \
+    --timeout 1800 \
+    --poll-interval 2
+
+
+    python /Users/gabrielreginatto/Desktop/Code/EditalGCP/monitor.py \
+    --webhook-url " https://edital-gcp-webhooks-545777443684.us-central1.run.app/webhook/sanepar-medidores" \
+    --auth-token "wiftih-Fahcop-qezgo777" \
+    --json-payload '{"company_id": "SANEPAR-MEDIDORES"}' \
+    --service-name "edital-gcp-processor" \
+    --region "us-central1" \
+    --timeout 1800 \
+    --poll-interval 2

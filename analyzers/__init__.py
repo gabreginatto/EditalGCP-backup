@@ -11,10 +11,10 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-# Import both analyzers
+# Import main analyzer
 from .edital_analyzer_refactored import EditalAnalyzer
 # from .edital_analyzer_BIG import EditalAnalyzerBIG  # Temporarily commented out for testing
-from .edital_analyzer_simple import EditalAnalyzer as SimpleAnalyzer
+# from .unused.edital_analyzer_simple import EditalAnalyzer as SimpleAnalyzer  # Moved to unused
 
 logger = logging.getLogger(__name__)
 
@@ -199,4 +199,4 @@ async def _run_analysis(zip_path: str, project_id: str, location: str, model_id:
     raise Exception(f"No markdown analysis file found for {zip_path}. Analysis result: {result}")
 
 # Export the main function for import
-__all__ = ["analyze_zip", "SimpleAnalyzer"]
+__all__ = ["analyze_zip"]

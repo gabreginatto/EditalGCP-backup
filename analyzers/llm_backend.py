@@ -32,7 +32,7 @@ logger = logging.getLogger("EditalAnalyzer.LLMBackend")
 class LLMBackend:
     """Handles all LLM interactions for document analysis."""
     
-    def __init__(self, project_id: str, location: str = "us-central1", model_id: str = "gemini-1.5-flash-002"):
+    def __init__(self, project_id: str, location: str = "us-central1", model_id: str = "gemini-2.5-flash-lite"):
         self.project_id = project_id
         self.location = location
         self.model_id = model_id

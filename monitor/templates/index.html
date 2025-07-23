@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EditalGCP Monitor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1>📊 EditalGCP Monitor</h1>
+            <div class="status-indicator" id="connectionStatus">
+                <span class="status-dot offline"></span>
+                <span class="status-text">Connecting...</span>
+            </div>
+        </header>
+
+        <!-- Authentication -->
+        <div class="auth-section" id="authSection">
+            <div class="auth-card">
+                <h2>🔐 Access Monitor</h2>
+                <div class="auth-form">
+                    <input type="password" id="authToken" placeholder="Enter monitor token" />
+                    <button onclick="authenticate()" id="authButton">Connect</button>
+                </div>
+                <div class="auth-error" id="authError"></div>
+            </div>
+        </div>
+
+        <!-- Main Dashboard -->
+        <div class="dashboard" id="dashboard" style="display: none;">
+            <!-- Jobs List -->
+            <section class="jobs-section">
+                <div class="section-header">
+                    <h2>🚀 Recent Jobs</h2>
+                    <button onclick="refreshJobs()" id="refreshButton" class="refresh-btn">
+                        <span class="refresh-icon">↻</span> Refresh
+                    </button>
+                </div>
+                <div class="jobs-list" id="jobsList">
+                    <div class="loading">Loading jobs...</div>
+                </div>
+            </section>
+
+            <!-- Live Monitor -->
+            <section class="monitor-section" id="monitorSection" style="display: none;">
+                <div class="section-header">
+                    <h2>📡 Live Monitor</h2>
+                    <button onclick="stopMonitoring()" class="stop-btn">
+                        <span>⏹</span> Stop
+                    </button>
+                </div>
+                
+                <!-- Job Info -->
+                <div class="job-info" id="jobInfo">
+                    <div class="job-title">Job: <span id="currentJobId">-</span></div>
+                    <div class="job-status">Status: <span id="currentJobStatus">-</span></div>
+                </div>
+
+                <!-- Progress Bar -->
+                <div class="progress-container">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                    <div class="progress-text" id="progressText">Connecting...</div>
+                </div>
+
+                <!-- Log Stream -->
+                <div class="log-container">
+                    <div class="log-header">
+                        <h3>📋 Live Logs</h3>
+                        <button onclick="clearLogs()" class="clear-btn">Clear</button>
+                    </div>
+                    <div class="log-stream" id="logStream">
+                        <div class="log-entry info">
+                            <span class="log-time">--:--:--</span>
+                            <span class="log-icon">📡</span>
+                            <span class="log-message">Waiting for logs...</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <div class="footer-text">
+                EditalGCP Monitor • Real-time job tracking
+            </div>
+        </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

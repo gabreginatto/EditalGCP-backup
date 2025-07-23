@@ -89,13 +89,29 @@ def process_company_job(company_id: str, notion_database_id: str, keywords: list
         
         # Create temporary directory for this job
         temp_dir = None
-        results = {"success": True, "processed_tenders": [], "errors": [], "job_id": f"{company_id}_{int(job_start_time.timestamp())}"}
+        job_id = f"{company_id}_{int(job_start_time.timestamp())}"
+        results = {"success": True, "processed_tenders": [], "errors": [], "job_id": job_id}
+        
+        # Update job status: Starting
+        try:
+            from utils.job_status import update_job_status, create_bucket_if_not_exists
+            # Ensure bucket exists
+            create_bucket_if_not_exists()
+            update_job_status(job_id, "started", company_id=company_id, log_entry="🚀 Starting job processing")
+        except Exception as e:
+            logger.warning(f"Failed to update job status: {e}")
         
         try:
             # Create temp dir
             logger.info("📁 Creating temporary job directory...")
             temp_dir = create_temp_run_dir(prefix=f"JOB_{company_id}_")
             logger.info(f"✅ Job directory created: {temp_dir}")
+            
+            # Update job status: Environment Ready
+            try:
+                update_job_status(job_id, "processing", company_id=company_id, log_entry="✅ Job directory created")
+            except Exception as e:
+                logger.warning(f"Failed to update job status: {e}")
             
             # Run handler subprocess (same as before, but in job context)
             import subprocess
@@ -110,17 +126,37 @@ def process_company_job(company_id: str, notion_database_id: str, keywords: list
                 handler_command.extend(['--keywords'] + final_keywords)
             
             logger.info(f"🔄 Executing handler: {' '.join(handler_command)}")
+            
+            # Update job status: Handler Running
+            try:
+                update_job_status(job_id, "processing", company_id=company_id, log_entry="🔄 Executing handler")
+            except Exception as e:
+                logger.warning(f"Failed to update job status: {e}")
+            
             process = subprocess.run(handler_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, 
                                    text=True, check=False, timeout=1200)  # 20 minute timeout for jobs
             
             if process.returncode != 0:
                 error_msg = f"Handler failed for {company_id}. Return code: {process.returncode}. Stderr: {process.stderr.strip()}"
                 logger.error(f"❌ {error_msg}")
+                
+                # Update job status: Error
+                try:
+                    update_job_status(job_id, "error", company_id=company_id, error_count=1, message=error_msg, log_entry="❌ Handler failed")
+                except Exception as e:
+                    logger.warning(f"Failed to update job status: {e}")
+                
                 results["errors"].append(error_msg)
                 return results
             
             logger.info(f"✅ Handler completed successfully")
             logger.info(f"📋 Handler output: {process.stdout.strip()}")
+            
+            # Update job status: Handler Complete
+            try:
+                update_job_status(job_id, "processing", company_id=company_id, log_entry="✅ Handler completed successfully")
+            except Exception as e:
+                logger.warning(f"Failed to update job status: {e}")
             
             # Parse handler output
             try:
@@ -257,6 +293,22 @@ def process_company_job(company_id: str, notion_database_id: str, keywords: list
                 results["success"] = len(processed_tenders_info) > 0  # Success if at least some tenders processed
             
             logger.info(f"🎯 Job Results: {results['message']}")
+            
+            # Update job status: Completed
+            try:
+                final_status = "completed" if results["success"] else "error"
+                update_job_status(
+                    job_id, 
+                    final_status, 
+                    company_id=company_id, 
+                    tender_count=len(processed_tenders_info), 
+                    error_count=len(results["errors"]), 
+                    message=results["message"],
+                    log_entry="🎉 Job completed"
+                )
+            except Exception as e:
+                logger.warning(f"Failed to update final job status: {e}")
+            
             return results
             
         finally:
@@ -273,6 +325,22 @@ def process_company_job(company_id: str, notion_database_id: str, keywords: list
         job_duration = (datetime.now(timezone.utc) - job_start_time).total_seconds()
         error_msg = f"Critical job error for {company_id} after {job_duration:.1f}s: {str(e)}"
         logger.error(f"❌ {error_msg}", exc_info=True)
+        
+        # Update job status: Critical Error
+        try:
+            critical_job_id = f"{company_id}_{int(job_start_time.timestamp())}"
+            from utils.job_status import update_job_status
+            update_job_status(
+                critical_job_id, 
+                "error", 
+                company_id=company_id, 
+                error_count=1, 
+                message=error_msg,
+                log_entry="❌ Critical job error"
+            )
+        except Exception as status_error:
+            logger.warning(f"Failed to update critical error job status: {status_error}")
+        
         return {
             "success": False,
             "error": error_msg,

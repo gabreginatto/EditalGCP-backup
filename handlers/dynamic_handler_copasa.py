@@ -913,6 +913,13 @@ async def handle_copasa_download_fixed(
     except Exception as e:
         error_message = f"Critical error in fixed handler: {e}"
         logger.error(error_message, exc_info=True)
+        
+        # Check if this is a browser launch failure
+        if "launch" in str(e).lower() or "browser" in str(e).lower() or "target" in str(e).lower() or "headless" in str(e).lower():
+            logger.error("🚫 Browser launch failed - this is a critical error, not a successful completion")
+            # Re-raise the exception to properly indicate failure
+            raise Exception(f"Browser launch failed: {e}")
+        
         processed_tenders = []
     
     finally:
@@ -979,10 +986,20 @@ def run_handler(
     
     try:
         # Call the internal async handler
-        # Detect if running in Docker and use headless mode
+        # Detect if running in Docker/Cloud Run and use headless mode
         import os
-        is_docker = os.path.exists('/.dockerenv') or os.environ.get('CONTAINER') == 'docker'
-        headless_mode = is_docker or os.environ.get('HEADLESS', 'false').lower() == 'true'
+        is_docker = (
+            os.path.exists('/.dockerenv') or 
+            os.environ.get('CONTAINER') == 'docker' or 
+            os.environ.get('GOOGLE_CLOUD_PROJECT_ID') is not None or  # Cloud Run indicator
+            os.environ.get('K_SERVICE') is not None or  # Cloud Run service name
+            os.environ.get('DISPLAY') is None  # No display available
+        )
+        # Ensure we get a proper boolean value
+        headless_env = os.environ.get('HEADLESS', 'false').lower() == 'true'
+        headless_mode = bool(is_docker or headless_env)
+        
+        basic_logger.info(f"🔧 Docker/Cloud Run detected: {is_docker}, Using headless mode: {headless_mode}")
         
         processed_tenders = asyncio.run(
             handle_copasa_download_fixed(
@@ -1000,9 +1017,10 @@ def run_handler(
             result["new_tenders_processed"] = processed_tenders
             basic_logger.info(f"✅ Successfully processed {len(processed_tenders)} tenders")
         else:
-            result["success"] = True  # Still successful even if no new tenders found
+            # Only consider it successful if we actually searched (no exceptions)
+            result["success"] = True
             result["new_tenders_processed"] = []
-            basic_logger.info("ℹ️ No new tenders found matching criteria")
+            basic_logger.info("ℹ️ No new tenders found matching criteria - search completed successfully")
         
     except Exception as e:
         # ✅ Proper error handling with standardized structure

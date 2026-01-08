@@ -12,6 +12,47 @@ from typing import Generator, Dict, Any
 import pytest
 
 
+# =============================================================================
+# Pytest Configuration
+# =============================================================================
+
+def pytest_configure(config):
+    """Register custom markers."""
+    config.addinivalue_line(
+        "markers", "smoke: mark test as smoke test (requires live network access and Playwright)"
+    )
+    config.addinivalue_line(
+        "markers", "slow: mark test as slow (may take >30 seconds)"
+    )
+    config.addinivalue_line(
+        "markers", "timeout(seconds): set a timeout for the test (requires pytest-timeout)"
+    )
+
+
+def pytest_addoption(parser):
+    """Add custom command line options."""
+    try:
+        parser.addoption(
+            "--run-smoke",
+            action="store_true",
+            default=False,
+            help="Run smoke tests against live websites (requires Playwright)"
+        )
+    except ValueError:
+        pass  # Option already added
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip smoke tests unless --run-smoke is passed."""
+    if config.getoption("--run-smoke", default=False):
+        return
+
+    skip_smoke = pytest.mark.skip(reason="Need --run-smoke option to run smoke tests")
+    for item in items:
+        if "smoke" in item.keywords:
+            item.add_marker(skip_smoke)
+
+
 @pytest.fixture
 def temp_dir() -> Generator[Path, None, None]:
     """Create a temporary directory for test file operations."""

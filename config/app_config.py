@@ -40,6 +40,13 @@ DEFAULT_PROCUREMENT_KEYWORDS = [
 # Company Configurations
 # =============================================================================
 
+# SSL/TLS Notes:
+# Some Brazilian government and company websites use self-signed certificates,
+# expired certificates, or have SSL configuration issues. The `ssl_verify` flag
+# controls whether SSL certificate verification is performed for HTTP requests.
+# Setting to False is necessary for sites with certificate issues but should be
+# used only when required.
+
 COMPANY_CONFIG = {
     # -------------------------------------------------------------------------
     # CAGECE - Companhia de Água e Esgoto do Ceará
@@ -52,6 +59,7 @@ COMPANY_CONFIG = {
         "notion_database_id": os.getenv("CAGECE_NOTION_DATABASE_ID", ""),
         "handler_keywords": DEFAULT_PROCUREMENT_KEYWORDS,
         "handler_timeout": 600,  # 10 minutes - complex calendar navigation
+        "ssl_verify": True,  # Government site with valid certificate
         "search_params": {
             "organization_label": "COMPANHIA DE AGUA E ESGOTO DO CEARA",
             "acquisition_nature_label": "EQUIPAMENTOS E MATERIAL PERMANENTE",
@@ -69,6 +77,7 @@ COMPANY_CONFIG = {
         "notion_database_id": os.getenv("CESAN_NOTION_DATABASE_ID", ""),
         "handler_keywords": DEFAULT_PROCUREMENT_KEYWORDS,
         "handler_timeout": 300,
+        "ssl_verify": True,
         "target_year": "2025",
     },
 
@@ -83,6 +92,7 @@ COMPANY_CONFIG = {
         "notion_database_id": os.getenv("SANEAGO_NOTION_DATABASE_ID", ""),
         "handler_keywords": DEFAULT_PROCUREMENT_KEYWORDS,
         "handler_timeout": 300,
+        "ssl_verify": True,
         "notes": "Angular SPA with iframe-based procurement listing",
     },
 
@@ -97,6 +107,7 @@ COMPANY_CONFIG = {
         "notion_database_id": os.getenv("SANEPAR_NOTION_DATABASE_ID", ""),
         "handler_keywords": DEFAULT_PROCUREMENT_KEYWORDS,
         "handler_timeout": 600,  # Generates PDFs from Lote tables
+        "ssl_verify": False,  # Site has SSL certificate issues
         "notes": "ASP.NET WebForms with VIEWSTATE handling",
     },
 
@@ -111,6 +122,7 @@ COMPANY_CONFIG = {
         "notion_database_id": os.getenv("COMPESA_NOTION_DATABASE_ID", ""),
         "handler_keywords": DEFAULT_PROCUREMENT_KEYWORDS,
         "handler_timeout": 600,
+        "ssl_verify": False,  # Portal uses self-signed certificate
         "notes": "Uses WebRunStudio portal - Acompanhamento mode",
     },
 
@@ -125,6 +137,7 @@ COMPANY_CONFIG = {
         "notion_database_id": os.getenv("COMPESA_NOTION_DATABASE_ID", ""),
         "handler_keywords": DEFAULT_PROCUREMENT_KEYWORDS,
         "handler_timeout": 600,
+        "ssl_verify": False,  # Portal uses self-signed certificate
         "cnpj": "39.726.816/0001-32",
         "notes": "Uses WebRunStudio portal - Aviso mode with multi-step popups",
     },
@@ -140,6 +153,7 @@ COMPANY_CONFIG = {
         "notion_database_id": os.getenv("COPASA_NOTION_DATABASE_ID", ""),
         "handler_keywords": DEFAULT_PROCUREMENT_KEYWORDS,
         "handler_timeout": 900,  # Long timeout for SAP UI5 scrolling
+        "ssl_verify": False,  # SAP UI5 portal has SSL issues
         "notes": "SAP UI5 interface with virtualized scrolling, Anexos-only processing",
     },
 }
@@ -182,6 +196,23 @@ def get_companies_by_state(state: str) -> List[str]:
         for company_id, config in COMPANY_CONFIG.items()
         if config.get("state", "").upper() == state.upper()
     ]
+
+
+def get_ssl_verify(company_id: str) -> bool:
+    """
+    Get the SSL verification setting for a company.
+
+    Args:
+        company_id: The company identifier
+
+    Returns:
+        True if SSL verification should be enabled, False otherwise.
+        Defaults to True if company not found or setting not specified.
+    """
+    config = get_company_config(company_id)
+    if config is None:
+        return True  # Default to secure
+    return config.get("ssl_verify", True)
 
 
 def validate_config() -> dict:

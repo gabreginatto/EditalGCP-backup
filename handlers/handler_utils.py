@@ -641,6 +641,216 @@ async def safe_screenshot(
 
 
 # =============================================================================
+# HTTP/SSL Utilities
+# =============================================================================
+
+def get_requests_session(
+    company_id: str,
+    logger: Optional[logging.Logger] = None,
+    timeout: int = 30,
+) -> 'requests.Session':
+    """
+    Create a requests session with appropriate SSL settings for a company.
+
+    Uses the company's ssl_verify setting from config to determine whether
+    SSL certificate verification should be enabled.
+
+    Args:
+        company_id: Company identifier to look up SSL settings
+        logger: Optional logger for status messages
+        timeout: Default timeout for requests (seconds)
+
+    Returns:
+        Configured requests.Session object
+
+    Example:
+        session = get_requests_session("COPASA", logger=logger)
+        response = session.get("https://example.com/file.pdf")
+    """
+    import requests
+    import urllib3
+
+    # Import config here to avoid circular imports
+    try:
+        from config.app_config import get_ssl_verify
+        ssl_verify = get_ssl_verify(company_id)
+    except ImportError:
+        ssl_verify = True  # Default to secure
+
+    session = requests.Session()
+
+    if not ssl_verify:
+        # Disable SSL verification warnings for this session
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        session.verify = False
+        if logger:
+            logger.warning(f"SSL verification disabled for {company_id} (configured in app_config)")
+    else:
+        session.verify = True
+
+    # Set reasonable defaults
+    session.timeout = timeout
+
+    return session
+
+
+def download_file_with_ssl_config(
+    url: str,
+    output_path: Union[str, Path],
+    company_id: str,
+    logger: Optional[logging.Logger] = None,
+    timeout: int = 60,
+    chunk_size: int = 8192,
+) -> bool:
+    """
+    Download a file with company-appropriate SSL settings.
+
+    Args:
+        url: URL to download from
+        output_path: Path to save the downloaded file
+        company_id: Company identifier for SSL settings
+        logger: Optional logger for status messages
+        timeout: Request timeout in seconds
+        chunk_size: Size of chunks for streaming download
+
+    Returns:
+        True if download was successful, False otherwise
+    """
+    import requests
+    import urllib3
+
+    try:
+        from config.app_config import get_ssl_verify
+        ssl_verify = get_ssl_verify(company_id)
+    except ImportError:
+        ssl_verify = True
+
+    if not ssl_verify:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        response = requests.get(
+            url,
+            stream=True,
+            timeout=timeout,
+            verify=ssl_verify,
+        )
+        response.raise_for_status()
+
+        with open(output_path, 'wb') as f:
+            for chunk in response.iter_content(chunk_size=chunk_size):
+                if chunk:
+                    f.write(chunk)
+
+        if logger:
+            logger.info(f"Downloaded: {url} -> {output_path.name}")
+        return True
+
+    except Exception as e:
+        if logger:
+            logger.error(f"Failed to download {url}: {e}")
+        # Clean up partial file
+        if output_path.exists():
+            try:
+                output_path.unlink()
+            except Exception:
+                pass
+        return False
+
+
+# =============================================================================
+# Input Sanitization
+# =============================================================================
+
+def sanitize_log_value(value: Any, max_length: int = 100) -> str:
+    """
+    Sanitize a value for safe logging (no secrets, truncated if needed).
+
+    Args:
+        value: Value to sanitize
+        max_length: Maximum length before truncation
+
+    Returns:
+        Safe string representation for logging
+    """
+    if value is None:
+        return "<None>"
+
+    str_value = str(value)
+
+    # Mask potential secrets
+    secret_patterns = [
+        (r'(token|key|secret|password|auth)["\']?\s*[:=]\s*["\']?([^"\'\s,}]+)', r'\1=***REDACTED***'),
+        (r'(Bearer\s+)[A-Za-z0-9\-_.]+', r'\1***REDACTED***'),
+        (r'([A-Za-z0-9\-_]{20,})', lambda m: m.group(0)[:4] + '***' + m.group(0)[-4:] if len(m.group(0)) > 30 else m.group(0)),
+    ]
+
+    for pattern, replacement in secret_patterns:
+        if callable(replacement):
+            str_value = re.sub(pattern, replacement, str_value)
+        else:
+            str_value = re.sub(pattern, replacement, str_value, flags=re.IGNORECASE)
+
+    # Truncate if too long
+    if len(str_value) > max_length:
+        str_value = str_value[:max_length - 3] + "..."
+
+    return str_value
+
+
+def validate_url(url: str, allowed_schemes: Optional[List[str]] = None) -> bool:
+    """
+    Validate a URL for security (prevent SSRF attacks).
+
+    Args:
+        url: URL to validate
+        allowed_schemes: List of allowed URL schemes (default: ['http', 'https'])
+
+    Returns:
+        True if URL is valid and safe, False otherwise
+    """
+    from urllib.parse import urlparse
+
+    if not url or not isinstance(url, str):
+        return False
+
+    allowed_schemes = allowed_schemes or ['http', 'https']
+
+    try:
+        parsed = urlparse(url)
+
+        # Check scheme
+        if parsed.scheme.lower() not in allowed_schemes:
+            return False
+
+        # Must have a host
+        if not parsed.netloc:
+            return False
+
+        # Block localhost and private IPs (basic SSRF protection)
+        hostname = parsed.hostname or ''
+        blocked_hosts = ['localhost', '127.0.0.1', '0.0.0.0', '::1']
+        if hostname.lower() in blocked_hosts:
+            return False
+
+        # Block private IP ranges (basic check)
+        if hostname.startswith(('10.', '192.168.', '172.16.', '172.17.',
+                                '172.18.', '172.19.', '172.20.', '172.21.',
+                                '172.22.', '172.23.', '172.24.', '172.25.',
+                                '172.26.', '172.27.', '172.28.', '172.29.',
+                                '172.30.', '172.31.')):
+            return False
+
+        return True
+
+    except Exception:
+        return False
+
+
+# =============================================================================
 # Module Exports
 # =============================================================================
 
@@ -662,6 +872,10 @@ __all__ = [
     'create_zip_archive',
     'safe_screenshot',
     'build_handler_response',
+    'get_requests_session',
+    'download_file_with_ssl_config',
+    'sanitize_log_value',
+    'validate_url',
     # Classes
     'StateManager',
     'TenderResult',

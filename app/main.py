@@ -63,6 +63,45 @@ if os.environ.get('WERKZEUG_RUN_MAIN') == 'true' or not app.debug:
 
 
 # =============================================================================
+# Security Headers
+# =============================================================================
+
+@app.after_request
+def add_security_headers(response):
+    """Add security headers to all responses."""
+    # Prevent MIME type sniffing
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+
+    # Prevent clickjacking
+    response.headers['X-Frame-Options'] = 'DENY'
+
+    # XSS protection for legacy browsers
+    response.headers['X-XSS-Protection'] = '1; mode=block'
+
+    # Content Security Policy - restrictive for API
+    response.headers['Content-Security-Policy'] = "default-src 'none'; frame-ancestors 'none'"
+
+    # Referrer Policy
+    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+
+    # Permissions Policy - disable unnecessary features
+    response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=()'
+
+    # Cache control for API responses (prevent caching sensitive data)
+    if response.content_type and 'application/json' in response.content_type:
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Expires'] = '0'
+
+    # HSTS - only enable if using HTTPS (check via X-Forwarded-Proto for proxied requests)
+    forwarded_proto = request.headers.get('X-Forwarded-Proto', 'http')
+    if request.is_secure or forwarded_proto == 'https':
+        response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
+
+    return response
+
+
+# =============================================================================
 # Response Helpers
 # =============================================================================
 

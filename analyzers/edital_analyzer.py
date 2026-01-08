@@ -702,9 +702,16 @@ class EditalAnalyzer:
             md_content.append("| Item | Descrição | Especificação |")
             md_content.append("|------|-----------|---------------|")
             
-            # Sort items by item number
+            # Sort items by item number (handle both string and integer item_numbers)
             items = merged_data['lotes'][0]['items']
-            items_sorted = sorted(items, key=lambda x: int(x.get('item_number', '0')) if x.get('item_number', '').isdigit() else 999)
+
+            def get_sort_key(x):
+                item_num = x.get('item_number', 0)
+                # Convert to string first to handle both int and str types
+                item_str = str(item_num) if item_num is not None else '0'
+                return int(item_str) if item_str.isdigit() else 999
+
+            items_sorted = sorted(items, key=get_sort_key)
             
             for item in items_sorted:
                 item_num = item.get('item_number', '')

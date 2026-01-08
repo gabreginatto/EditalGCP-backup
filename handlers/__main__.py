@@ -67,11 +67,19 @@ def main():
         # Pass company_id and notion_db_id as well, as they might be useful for the handler context.
         processed_tenders = handler_module.run_handler(
             company_id=args.company_id,
-            output_dir=args.output_dir, 
+            output_dir=args.output_dir,
             keywords=args.keywords,
             notion_database_id=args.notion_db_id
         )
-        
+
+        # Validate that handler returned a list (not None)
+        if processed_tenders is None:
+            logging.warning(f"Handler for {args.company_id} returned None instead of a list. Treating as empty list.")
+            processed_tenders = []
+        elif not isinstance(processed_tenders, list):
+            logging.warning(f"Handler for {args.company_id} returned {type(processed_tenders).__name__} instead of list. Converting.")
+            processed_tenders = list(processed_tenders) if hasattr(processed_tenders, '__iter__') else []
+
         # Ensure downloaded_zip_path is relative to output_dir if it's not already
         # and that all required fields are present.
         validated_tenders = []

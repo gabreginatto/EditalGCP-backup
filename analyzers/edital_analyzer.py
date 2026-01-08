@@ -27,7 +27,6 @@ import re
 import time
 import json
 from dataclasses import dataclass, asdict
-from typing import Dict, List, Any, Optional, Union, Tuple
 
 # For document text extraction
 import pdfplumber
@@ -523,8 +522,10 @@ class EditalAnalyzer:
             try:
                 pdf_dir = os.path.join(os.path.dirname(archive_path), "pdfs")
                 if os.path.exists(pdf_dir):
+                    # Use os.path for cross-platform compatibility
+                    archive_basename = os.path.splitext(os.path.basename(archive_path))[0]
                     for pdf_file in os.listdir(pdf_dir):
-                        if archive_path.split('/')[-1].replace('.zip', '') in pdf_file:
+                        if archive_basename in pdf_file:
                             pdf_path = os.path.join(pdf_dir, pdf_file)
                             os.remove(pdf_path)
                             logger.info(f"Deleted extracted PDF: {pdf_file}")

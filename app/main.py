@@ -1,8 +1,15 @@
 import os
+import signal
 import subprocess
 import json
 import logging
-from flask import Flask, request, jsonify
+import sys
+import time
+from datetime import datetime
+from functools import wraps
+from typing import Dict, Any, Optional, Tuple
+
+from flask import Flask, request, jsonify, g
 
 # Assuming utils are in the parent directory and PYTHONPATH is set appropriately or project is structured as a package
 # If running Flask dev server from project root, imports should work.
@@ -27,60 +34,287 @@ logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
+# Application state
+APP_START_TIME = datetime.utcnow()
+APP_VERSION = os.getenv("APP_VERSION", "1.0.0")
+_shutdown_requested = False
+
 # Environment variables (ensure these are set in your environment)
 FLASK_APP_SECURITY_TOKEN = os.getenv("FLASK_APP_SECURITY_TOKEN")
 # NOTION_TOKEN and GDRIVE_SA_KEY_PATH are used by the utility modules
 
-@app.route('/webhook/trigger-handler', methods=['POST'])
-def trigger_handler_webhook():
-    logger.info("Received request on /webhook/trigger-handler")
 
-    # 1. Validate token
-    auth_token = request.headers.get('X-Auth-Token')
-    if not FLASK_APP_SECURITY_TOKEN:
-        logger.error("CRITICAL: FLASK_APP_SECURITY_TOKEN is not set in the environment.")
-        return jsonify({"success": False, "error": "Server configuration error: missing security token."}), 500
-    
-    if auth_token != FLASK_APP_SECURITY_TOKEN:
-        logger.warning(f"Invalid or missing token. Received: {auth_token}")
-        return jsonify({"success": False, "error": "Unauthorized"}), 401
+# =============================================================================
+# Graceful Shutdown Handling
+# =============================================================================
 
-    # Extract parameters from request
-    try:
-        data = request.get_json()
+def handle_shutdown_signal(signum, frame):
+    """Handle shutdown signals gracefully."""
+    global _shutdown_requested
+    signal_name = signal.Signals(signum).name
+    logger.info(f"Received {signal_name} signal. Initiating graceful shutdown...")
+    _shutdown_requested = True
+
+
+# Register signal handlers (only in main process, not in Flask debug reloader)
+if os.environ.get('WERKZEUG_RUN_MAIN') == 'true' or not app.debug:
+    signal.signal(signal.SIGTERM, handle_shutdown_signal)
+    signal.signal(signal.SIGINT, handle_shutdown_signal)
+
+
+# =============================================================================
+# Response Helpers
+# =============================================================================
+
+def make_error_response(
+    error: str,
+    status_code: int = 400,
+    error_code: Optional[str] = None,
+    details: Optional[Dict[str, Any]] = None
+) -> Tuple[Dict[str, Any], int]:
+    """Create a standardized error response."""
+    response = {
+        "success": False,
+        "error": error,
+        "error_code": error_code or f"ERR_{status_code}",
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+    }
+    if details:
+        response["details"] = details
+    return jsonify(response), status_code
+
+
+def make_success_response(
+    data: Dict[str, Any],
+    message: Optional[str] = None,
+    status_code: int = 200
+) -> Tuple[Dict[str, Any], int]:
+    """Create a standardized success response."""
+    response = {
+        "success": True,
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        **data
+    }
+    if message:
+        response["message"] = message
+    return jsonify(response), status_code
+
+
+# =============================================================================
+# Request Validation
+# =============================================================================
+
+def require_auth(f):
+    """Decorator to require authentication token."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not FLASK_APP_SECURITY_TOKEN:
+            logger.error("CRITICAL: FLASK_APP_SECURITY_TOKEN is not set in the environment.")
+            return make_error_response(
+                "Server configuration error: missing security token.",
+                status_code=500,
+                error_code="CONFIG_ERROR"
+            )
+
+        auth_token = request.headers.get('X-Auth-Token')
+        if auth_token != FLASK_APP_SECURITY_TOKEN:
+            logger.warning(f"Invalid or missing auth token from {request.remote_addr}")
+            return make_error_response(
+                "Unauthorized",
+                status_code=401,
+                error_code="UNAUTHORIZED"
+            )
+
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def require_json(f):
+    """Decorator to require JSON payload."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not request.is_json:
+            return make_error_response(
+                "Request must be JSON",
+                status_code=400,
+                error_code="INVALID_CONTENT_TYPE"
+            )
+
+        data = request.get_json(silent=True)
         if data is None:
-            logger.warning("Request payload is not JSON or is empty.")
-            return jsonify({"success": False, "error": "Invalid request: payload must be JSON."}), 400
-        
-        company_id = data.get("company_id")
-        if not company_id:
-            logger.warning(f"Missing company_id in payload. Data: {data}")
-            return jsonify({"success": False, "error": "Missing required parameter: company_id"}), 400
+            return make_error_response(
+                "Invalid JSON payload",
+                status_code=400,
+                error_code="INVALID_JSON"
+            )
 
-        company_cfg = get_company_config(company_id)
-        if not company_cfg:
-            logger.warning(f"No configuration found for company_id: {company_id}")
-            return jsonify({"success": False, "error": f"Configuration not found for company_id: {company_id}"}), 400
+        g.json_data = data
+        return f(*args, **kwargs)
+    return decorated_function
 
-        # Prioritize request payload, fallback to company config, then to defaults
-        notion_database_id = data.get("notion_database_id") or company_cfg.get("notion_database_id")
-        keywords = data.get("keywords") or company_cfg.get("handler_keywords", [])
-        target_gdrive_folder_id = company_cfg.get("gdrive_folder_id") # This comes from config primarily
 
-        if not notion_database_id:
-            logger.warning(f"Missing notion_database_id for company {company_id} in payload and config.")
-            return jsonify({"success": False, "error": f"Missing notion_database_id for company {company_id}"}), 400
-        
-        if not target_gdrive_folder_id:
-            logger.warning(f"Missing gdrive_folder_id in configuration for company {company_id}.")
-            # Decide if this is fatal or just a warning for upload skip
-            # For now, this will cause uploads to be skipped later, which is handled.
+def validate_company_request(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """
+    Validate company request data.
 
-        logger.info(f"Processing request for Company ID: {company_id}, Notion DB ID: {notion_database_id}, GDrive Folder ID: {target_gdrive_folder_id}")
+    Returns:
+        Tuple of (error_message, validated_config) - error_message is None on success
+    """
+    company_id = data.get("company_id")
+    if not company_id:
+        return "Missing required parameter: company_id", None
 
-    except Exception as e:
-        logger.error(f"Error parsing request JSON: {e}", exc_info=True)
-        return jsonify({"success": False, "error": f"Invalid JSON payload: {e}"}), 400
+    if not isinstance(company_id, str):
+        return "company_id must be a string", None
+
+    company_cfg = get_company_config(company_id)
+    if not company_cfg:
+        return f"Configuration not found for company_id: {company_id}", None
+
+    # Validate and merge config
+    notion_database_id = data.get("notion_database_id") or company_cfg.get("notion_database_id")
+    if not notion_database_id:
+        return f"Missing notion_database_id for company {company_id}", None
+
+    keywords = data.get("keywords") or company_cfg.get("handler_keywords", [])
+    if keywords and not isinstance(keywords, list):
+        return "keywords must be a list", None
+
+    validated = {
+        "company_id": company_id,
+        "notion_database_id": notion_database_id,
+        "keywords": keywords,
+        "gdrive_folder_id": company_cfg.get("gdrive_folder_id"),
+        "company_config": company_cfg,
+    }
+
+    return None, validated
+
+
+# =============================================================================
+# Health Check Endpoints
+# =============================================================================
+
+@app.route('/health', methods=['GET'])
+def health_check():
+    """
+    Basic health check endpoint.
+
+    Returns 200 if the application is running.
+    Used by load balancers and container orchestration.
+    """
+    return jsonify({
+        "status": "healthy",
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "version": APP_VERSION,
+    }), 200
+
+
+@app.route('/ready', methods=['GET'])
+def readiness_check():
+    """
+    Readiness check endpoint.
+
+    Checks if the application is ready to handle requests.
+    Verifies critical configuration is present.
+    """
+    issues = []
+
+    # Check required environment variables
+    if not FLASK_APP_SECURITY_TOKEN:
+        issues.append("FLASK_APP_SECURITY_TOKEN not configured")
+
+    if not os.getenv("NOTION_TOKEN"):
+        issues.append("NOTION_TOKEN not configured")
+
+    gdrive_key_path = os.getenv("GDRIVE_SA_KEY_PATH")
+    if not gdrive_key_path:
+        issues.append("GDRIVE_SA_KEY_PATH not configured")
+    elif not os.path.exists(gdrive_key_path):
+        issues.append(f"GDRIVE_SA_KEY_PATH file not found: {gdrive_key_path}")
+
+    # Check if shutdown is requested
+    if _shutdown_requested:
+        issues.append("Shutdown in progress")
+
+    uptime_seconds = (datetime.utcnow() - APP_START_TIME).total_seconds()
+
+    if issues:
+        return jsonify({
+            "status": "not_ready",
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "version": APP_VERSION,
+            "uptime_seconds": uptime_seconds,
+            "issues": issues,
+        }), 503
+
+    return jsonify({
+        "status": "ready",
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "version": APP_VERSION,
+        "uptime_seconds": uptime_seconds,
+    }), 200
+
+
+@app.route('/info', methods=['GET'])
+def app_info():
+    """
+    Application information endpoint.
+
+    Returns version and configuration status (not values).
+    """
+    return jsonify({
+        "app_name": "EditalGCP",
+        "version": APP_VERSION,
+        "start_time": APP_START_TIME.isoformat() + "Z",
+        "uptime_seconds": (datetime.utcnow() - APP_START_TIME).total_seconds(),
+        "config_status": {
+            "security_token_configured": bool(FLASK_APP_SECURITY_TOKEN),
+            "notion_token_configured": bool(os.getenv("NOTION_TOKEN")),
+            "gdrive_configured": bool(os.getenv("GDRIVE_SA_KEY_PATH")),
+        }
+    }), 200
+
+@app.route('/webhook/trigger-handler', methods=['POST'])
+@require_auth
+@require_json
+def trigger_handler_webhook():
+    """
+    Main webhook endpoint to trigger handler execution.
+
+    Expects JSON payload with:
+    - company_id (required): Company identifier (e.g., "COPASA", "CAGECE")
+    - notion_database_id (optional): Override Notion database ID
+    - keywords (optional): Override handler keywords
+    """
+    request_id = f"{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{os.urandom(4).hex()}"
+    logger.info(f"[{request_id}] Processing webhook request from {request.remote_addr}")
+
+    # Check if shutdown is in progress
+    if _shutdown_requested:
+        logger.warning(f"[{request_id}] Rejecting request - shutdown in progress")
+        return make_error_response(
+            "Service is shutting down",
+            status_code=503,
+            error_code="SERVICE_UNAVAILABLE"
+        )
+
+    # Validate request data
+    data = g.json_data
+    error_msg, validated = validate_company_request(data)
+    if error_msg:
+        logger.warning(f"[{request_id}] Validation failed: {error_msg}")
+        return make_error_response(error_msg, status_code=400, error_code="VALIDATION_ERROR")
+
+    company_id = validated["company_id"]
+    notion_database_id = validated["notion_database_id"]
+    keywords = validated["keywords"]
+    target_gdrive_folder_id = validated["gdrive_folder_id"]
+
+    if not target_gdrive_folder_id:
+        logger.warning(f"[{request_id}] Missing gdrive_folder_id for company {company_id}")
+
+    logger.info(f"[{request_id}] Processing: Company={company_id}, NotionDB={notion_database_id}")
 
     temp_dir = None
     gdrive_service = None
@@ -290,36 +524,43 @@ def trigger_handler_webhook():
                 results["errors"].append(f"Notion Error ({tender_id}): {e}")
         
         results["processed_tenders"] = processed_tenders_info
-        if not results["errors"]:
-            results["message"] = f"Successfully processed request for company {company_id}. {len(processed_tenders_info)} new tenders handled."
-        else:
-            results["message"] = f"Request for company {company_id} processed with {len(results['errors'])} errors. {len(processed_tenders_info)} tenders handled."
-            results["success"] = False # Mark overall success as False if any errors occurred during processing
+        results["request_id"] = request_id
+        results["company_id"] = company_id
 
-        logger.info(f"Finished processing for {company_id}. Results: {results}")
-        return jsonify(results), 200 if results["success"] else 500
+        if not results["errors"]:
+            results["message"] = f"Successfully processed {len(processed_tenders_info)} tenders for {company_id}"
+            logger.info(f"[{request_id}] Success: {len(processed_tenders_info)} tenders processed")
+            return make_success_response(results)
+        else:
+            results["message"] = f"Processed with {len(results['errors'])} errors. {len(processed_tenders_info)} tenders handled."
+            results["success"] = False
+            logger.warning(f"[{request_id}] Completed with errors: {len(results['errors'])} errors")
+            return jsonify(results), 207  # 207 Multi-Status for partial success
 
     except CommonUtilsError as e:
-        logger.critical(f"A critical CommonUtilsError occurred: {e}", exc_info=True)
-        results["errors"].append(f"Critical processing error: {e}")
-        results["success"] = False
-        return jsonify(results), 500
+        logger.critical(f"[{request_id}] Critical CommonUtilsError: {e}", exc_info=True)
+        return make_error_response(
+            f"Processing error: {e}",
+            status_code=500,
+            error_code="PROCESSING_ERROR",
+            details={"request_id": request_id, "company_id": company_id}
+        )
     except Exception as e:
-        logger.critical(f"An unexpected critical error occurred: {e}", exc_info=True)
-        results["errors"].append(f"Unexpected critical error: {e}")
-        results["success"] = False
-        return jsonify(results), 500
+        logger.critical(f"[{request_id}] Unexpected error: {e}", exc_info=True)
+        return make_error_response(
+            f"Internal server error",
+            status_code=500,
+            error_code="INTERNAL_ERROR",
+            details={"request_id": request_id}
+        )
     finally:
-        # 8. Cleanup temp dir
+        # Cleanup temp dir
         if temp_dir:
-            logger.info(f"Cleaning up temporary directory: {temp_dir}")
+            logger.info(f"[{request_id}] Cleaning up temp directory: {temp_dir}")
             try:
                 cleanup_temp_dir(temp_dir)
             except CommonUtilsError as e:
-                logger.error(f"Failed to cleanup temp_dir {temp_dir}: {e}", exc_info=True)
-                # This error during cleanup shouldn't fail the main response if processing was otherwise ok
-                if results.get("success", True): # if not already marked as failed
-                    results["errors"].append(f"Cleanup Error: {e}") # Add to errors but don't change status
+                logger.error(f"[{request_id}] Cleanup failed: {e}", exc_info=True)
 
 if __name__ == '__main__':
     # For local development: flask run --host=0.0.0.0 --port=8080

@@ -2,6 +2,7 @@
 Integration tests for Flask application endpoints.
 
 Tests the webhook endpoint and request handling flow including:
+- Health check endpoints
 - Authentication validation
 - Request payload validation
 - Error handling
@@ -14,6 +15,46 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+
+# =============================================================================
+# Health Check Endpoint Tests
+# =============================================================================
+
+class TestHealthEndpoints:
+    """Tests for health check endpoints."""
+
+    def test_health_endpoint_returns_200(self, flask_test_client):
+        """Health endpoint should return 200."""
+        response = flask_test_client.get('/health')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data["status"] == "healthy"
+        assert "timestamp" in data
+        assert "version" in data
+
+    def test_info_endpoint_returns_app_info(self, flask_test_client):
+        """Info endpoint should return application information."""
+        response = flask_test_client.get('/info')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data["app_name"] == "EditalGCP"
+        assert "version" in data
+        assert "uptime_seconds" in data
+        assert "config_status" in data
+
+    def test_ready_endpoint_checks_config(self, flask_test_client, monkeypatch):
+        """Ready endpoint should check configuration status."""
+        response = flask_test_client.get('/ready')
+        # May return 200 or 503 depending on config
+        assert response.status_code in [200, 503]
+        data = json.loads(response.data)
+        assert "status" in data
+        assert data["status"] in ["ready", "not_ready"]
+
+
+# =============================================================================
+# Authentication Tests
+# =============================================================================
 
 class TestWebhookAuthentication:
     """Tests for webhook authentication."""

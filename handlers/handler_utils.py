@@ -28,12 +28,26 @@ Usage:
 
 import json
 import logging
+import os
 import re
 import sys
+import tempfile
 import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Any, Union
+
+# File locking for concurrent access (Unix: fcntl, Windows: msvcrt)
+try:
+    import fcntl
+    HAS_FCNTL = True
+except ImportError:
+    HAS_FCNTL = False
+    try:
+        import msvcrt
+        HAS_MSVCRT = True
+    except ImportError:
+        HAS_MSVCRT = False
 
 
 # =============================================================================
@@ -284,29 +298,80 @@ class StateManager:
 
     def save(self) -> bool:
         """
-        Save processed items to state file.
+        Save processed items to state file with atomic write and file locking.
+
+        Uses file locking to prevent race conditions when multiple processes
+        are updating the same state file concurrently.
 
         Returns:
             True if save was successful, False otherwise
         """
+        lock_file = None
+        lock_path = self.state_file.with_suffix('.lock')
+
         try:
             self.output_dir.mkdir(parents=True, exist_ok=True)
+
+            # Acquire exclusive lock
+            lock_file = open(lock_path, 'w')
+            if HAS_FCNTL:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            elif HAS_MSVCRT:
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+
+            # Re-read state file to merge any changes made by other processes
+            if self.state_file.exists():
+                try:
+                    with open(self.state_file, 'r', encoding='utf-8') as f:
+                        existing_data = json.load(f)
+                    if isinstance(existing_data, dict):
+                        existing_items = set(existing_data.get(self.state_key, []))
+                        self._processed.update(existing_items)
+                except (json.JSONDecodeError, IOError):
+                    pass  # Proceed with current state if merge fails
 
             # Filter out None values and sort for consistent output
             valid_items = sorted([item for item in self._processed if item is not None])
             data = {self.state_key: valid_items}
 
-            with open(self.state_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+            # Write to temp file first, then atomically rename
+            temp_fd, temp_path = tempfile.mkstemp(
+                dir=self.output_dir,
+                prefix=f'.{self.state_file.stem}_',
+                suffix='.tmp'
+            )
+            try:
+                with os.fdopen(temp_fd, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, indent=2, ensure_ascii=False)
+                # Atomic rename (on same filesystem)
+                os.replace(temp_path, self.state_file)
+            except Exception:
+                # Clean up temp file on failure
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
+                raise
 
             if self.logger:
                 self.logger.debug(f"Saved {len(valid_items)} processed items to {self.state_file}")
             return True
 
-        except (IOError, TypeError) as e:
+        except (IOError, TypeError, OSError) as e:
             if self.logger:
                 self.logger.error(f"Error saving state file {self.state_file}: {e}")
             return False
+        finally:
+            # Release lock and close lock file
+            if lock_file:
+                try:
+                    if HAS_FCNTL:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                    elif HAS_MSVCRT:
+                        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+                    lock_file.close()
+                except Exception:
+                    pass
 
     def is_processed(self, item_id: str) -> bool:
         """Check if an item has been processed."""
@@ -715,9 +780,19 @@ def download_file_with_ssl_config(
 
     Returns:
         True if download was successful, False otherwise
+
+    Raises:
+        ValueError: If URL is invalid or unsafe (SSRF protection)
     """
     import requests
     import urllib3
+
+    # Validate URL for security (SSRF protection)
+    if not validate_url(url):
+        error_msg = f"Invalid or unsafe URL rejected: {sanitize_log_value(url)}"
+        if logger:
+            logger.error(error_msg)
+        raise ValueError(error_msg)
 
     try:
         from config.app_config import get_ssl_verify

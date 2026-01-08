@@ -54,6 +54,7 @@ def get_existing_tender_ids(database_id: str, tender_id_property_name: str = "ID
         if start_cursor:
             payload["start_cursor"] = start_cursor
 
+        response = None  # Initialize to avoid NameError in exception handlers
         try:
             response = requests.post(url, headers=headers, json=payload)
             response.raise_for_status()  # Raises HTTPError for bad responses (4XX or 5XX)
@@ -61,7 +62,8 @@ def get_existing_tender_ids(database_id: str, tender_id_property_name: str = "ID
         except requests.exceptions.RequestException as e:
             raise NotionAPIError(f"Failed to query Notion database {database_id}: {e}") from e
         except json.JSONDecodeError as e:
-             raise NotionAPIError(f"Failed to parse JSON response from Notion API for database {database_id}: {e}. Response text: {response.text}") from e
+            response_text = response.text if response else "No response available"
+            raise NotionAPIError(f"Failed to parse JSON response from Notion API for database {database_id}: {e}. Response text: {response_text}") from e
 
         for page in data.get("results", []):
             properties = page.get("properties", {})
@@ -207,6 +209,7 @@ def create_tender_page(
         "properties": properties,
     }
 
+    response = None  # Initialize to avoid NameError in exception handlers
     try:
         response = requests.post(url, headers=headers, json=page_data)
         response.raise_for_status()
@@ -222,7 +225,8 @@ def create_tender_page(
             f"Status: {response.status_code if response else 'N/A'}. Response: {error_content}. Details: {error_details}"
         ) from e
     except json.JSONDecodeError as e:
-        raise NotionAPIError(f"Failed to parse JSON response when creating Notion page for tender {tender_id}. Response text: {response.text}") from e
+        response_text = response.text if response else "No response available"
+        raise NotionAPIError(f"Failed to parse JSON response when creating Notion page for tender {tender_id}. Response text: {response_text}") from e
 
 
 def _convert_to_iso_date(date_str: str) -> str:

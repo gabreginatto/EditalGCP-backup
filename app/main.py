@@ -5,6 +5,7 @@ import json
 import logging
 import sys
 import time
+import zipfile
 from datetime import datetime
 from functools import wraps
 from typing import Dict, Any, Optional, Tuple
@@ -385,9 +386,25 @@ def trigger_handler_webhook():
         ]
         if keywords and isinstance(keywords, list):
             handler_command.extend(['--keywords'] + keywords)
-        
-        logger.info(f"Running handler subprocess: {' '.join(handler_command)}")
-        process = subprocess.run(handler_command, capture_output=True, text=True, check=False)
+
+        # Get handler timeout from company config (default 600 seconds = 10 minutes)
+        handler_timeout = validated.get("company_config", {}).get("handler_timeout", 600)
+
+        logger.info(f"[{request_id}] Running handler subprocess (timeout={handler_timeout}s): {' '.join(handler_command)}")
+        try:
+            process = subprocess.run(
+                handler_command,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=handler_timeout
+            )
+        except subprocess.TimeoutExpired:
+            error_msg = f"Handler subprocess for {company_id} timed out after {handler_timeout} seconds"
+            logger.error(f"[{request_id}] {error_msg}")
+            results["errors"].append(error_msg)
+            results["success"] = False
+            return jsonify(results), 504  # Gateway Timeout
 
         if process.returncode != 0:
             error_msg = f"Handler subprocess for {company_id} failed. Return code: {process.returncode}. Stderr: {process.stderr.strip()}"
@@ -410,12 +427,15 @@ def trigger_handler_webhook():
             # If JSON parsing fails, we cannot proceed with tender processing
             raise CommonUtilsError(error_msg) # Propagate to main try-except for cleanup
 
-        if not handler_output.get("success", False) and not handler_output.get("new_tenders_processed"):
-            msg = f"Handler for {company_id} reported failure or no new tenders processed. Message: {handler_output.get('error_message', 'N/A')}"
-            logger.warning(msg)
-            if handler_output.get('error_message'):
-                 results["errors"].append(handler_output.get('error_message'))
-            # No new tenders to process, but not necessarily a fatal error for the webhook itself
+        # Check handler success status (separate from having results)
+        if not handler_output.get("success", False):
+            error_msg = handler_output.get('error_message', 'Handler reported failure without details')
+            logger.warning(f"[{request_id}] Handler for {company_id} reported failure: {error_msg}")
+            results["errors"].append(error_msg)
+
+        # Check if there are any tenders to process (success with no results is valid)
+        if not handler_output.get("new_tenders_processed"):
+            logger.info(f"[{request_id}] Handler for {company_id} found no new tenders to process")
 
         # 5. For each tender invoke analyze_zip()
         # 6. Upload ZIP to Drive (gdrive_utils) get link
@@ -442,7 +462,24 @@ def trigger_handler_webhook():
                 logger.error(f"ZIP file not found for tender {tender_id} at path: {current_zip_path}")
                 results["errors"].append(f"ZIP file missing for tender {tender_id}: {current_zip_path}")
                 continue
-            
+
+            # Verify ZIP file integrity before processing
+            try:
+                with zipfile.ZipFile(current_zip_path, 'r') as zf:
+                    bad_file = zf.testzip()
+                    if bad_file:
+                        logger.error(f"Corrupted file in ZIP for tender {tender_id}: {bad_file}")
+                        results["errors"].append(f"ZIP file corrupted for tender {tender_id}: contains bad file {bad_file}")
+                        continue
+            except zipfile.BadZipFile as e:
+                logger.error(f"Invalid ZIP file for tender {tender_id} at {current_zip_path}: {e}")
+                results["errors"].append(f"ZIP file invalid for tender {tender_id}: {e}")
+                continue
+            except Exception as e:
+                logger.error(f"Error verifying ZIP for tender {tender_id}: {e}")
+                results["errors"].append(f"ZIP verification failed for tender {tender_id}: {e}")
+                continue
+
             logger.info(f"Processing tender: {tender_id} - {tender_title}")
             tender_data_for_notion = {
                 "tender_id": tender_id,

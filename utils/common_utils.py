@@ -60,7 +60,7 @@ def cleanup_temp_dir(dir_path: str):
         CommonUtilsError: If directory removal fails.
     """
     if not dir_path or not isinstance(dir_path, str):
-        logger.warning("cleanup_temp_dir called with invalid dir_path: {dir_path}")
+        logger.warning(f"cleanup_temp_dir called with invalid dir_path: {dir_path}")
         return
 
     if os.path.exists(dir_path):

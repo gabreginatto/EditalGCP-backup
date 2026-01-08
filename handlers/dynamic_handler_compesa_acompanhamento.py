@@ -34,15 +34,22 @@ import os
 import sys
 import logging
 import asyncio
-import time
-import json
 import traceback
 import zipfile
 from pathlib import Path
-from datetime import datetime
-from typing import Dict, List, Set, Optional, Any, Union
+from typing import Dict, List, Set, Optional, Any
 
-# Default keywords for searching
+# Import shared handler utilities
+from handlers.handler_utils import (
+    setup_handler_logging,
+    setup_output_directories,
+    StateManager,
+    create_zip_archive,
+    build_handler_response,
+)
+
+# Handler constants
+HANDLER_NAME = "COMPESA_ACOMP"
 DEFAULT_KEYWORDS = ['tubo', 'polietileno', 'PEAD', 'polimero', 'PAM', 'hidrômetro', 'medidor']
 
 # Import Playwright components
@@ -53,7 +60,9 @@ try:
         BrowserContext,
         TimeoutError as PlaywrightTimeoutError
     )
+    import json
 except ImportError:
+    import json
     print(json.dumps({
         "success": False,
         "company_id": "COMPESA_ACOMPANHAMENTO",
@@ -65,122 +74,56 @@ except ImportError:
 class PolimeroSearchDownloader:
     """Handles searching for keyword biddings and downloads relevant documents from 2025 entries."""
 
-    def __init__(self, company_id: str, output_dir: str):
+    def __init__(self, company_id: str, output_dir: str, logger: logging.Logger):
         """
         Initialize the downloader with company ID and output directory.
-        
+
         Args:
             company_id: Identifier for the company
             output_dir: Base directory for all outputs
+            logger: Configured logger instance
         """
-        # Setup directories
         self.company_id = company_id
-        self.output_base_dir = output_dir
-        self.download_dir = os.path.join(output_dir, "downloads")
-        self.debug_dir = os.path.join(output_dir, "debug")
-        self.logs_dir = os.path.join(output_dir, "logs")
-        self.archives_dir = os.path.join(output_dir, "archives")
-        self.processed_file = os.path.join(output_dir, f"processed_{company_id.lower()}.json")
-        self._setup_directories()
+        self.logger = logger
 
-        # Set up logging
-        self._setup_logging()
+        # Setup directories using shared utility
+        self.output_dirs = setup_output_directories(output_dir, logger)
+
+        # Map to expected directory names
+        self.output_base_dir = str(self.output_dirs['base'])
+        self.download_dir = str(self.output_dirs['downloads'])
+        self.debug_dir = str(self.output_dirs['debug'])
+        self.logs_dir = str(self.output_dirs['logs'])
+        self.archives_dir = str(self.output_dirs['archive'])
+
+        # Setup state manager using shared utility
+        self.state_manager = StateManager(
+            output_dir=self.output_dirs['base'],
+            company_id=company_id,
+            state_key="processed_compesa_processos",
+            logger=logger
+        )
 
         # Target URL
         self.target_url = "https://portalscl.compesa.com.br:8743/webrunstudio/form.jsp?sys=SCL&action=openform&formID=7&align=0&mode=-1&goto=-1&filter=&scrolling=yes"
 
-        logging.info(f"PolimeroSearchDownloader initialized for {company_id} with output dir: {output_dir}")
-        logging.info(f"Target URL: {self.target_url}")
-
-    def _setup_logging(self):
-        """Setup logging with both file and console handlers."""
-        timestamp = int(time.time())
-        os.makedirs(self.logs_dir, exist_ok=True)
-        log_filename = f"{self.company_id.lower()}_{timestamp}.log"
-        log_filepath = os.path.join(self.logs_dir, log_filename)
-
-        formatter = logging.Formatter(
-            '%(asctime)s - %(levelname)s - %(filename)s:%(lineno)d - %(funcName)s - %(message)s',
-            datefmt='%Y-%m-%d %H:%M:%S'
-        )
-
-        file_handler = logging.FileHandler(log_filepath)
-        file_handler.setFormatter(formatter)
-
-        console_handler = logging.StreamHandler(sys.stdout)  # Changed to stdout for compatibility
-        console_handler.setFormatter(formatter)
-
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.INFO)  # Changed to INFO as default
-
-        # Remove any existing handlers to avoid duplicate logs
-        for handler in list(root_logger.handlers):
-            root_logger.removeHandler(handler)
-
-        root_logger.addHandler(file_handler)
-        root_logger.addHandler(console_handler)
-
-        logging.info(f"Logging configured for {self.company_id}. Log file: {log_filepath}")
-
-    def _setup_directories(self):
-        """Create necessary directories for downloads and debug info."""
-        try:
-            for dir_path in [self.download_dir, self.debug_dir, self.logs_dir, self.archives_dir]:
-                os.makedirs(dir_path, exist_ok=True)
-        except Exception as e:
-            if 'logging' in sys.modules and logging.getLogger().handlers:
-                logging.error(f"Error creating directories: {e}")
-                logging.error(traceback.format_exc())
-            else:
-                print(f"Error creating directories: {e}", file=sys.stderr)
-                traceback.print_exc()
-
-    def _load_processed(self) -> Set[str]:
-        """Loads the set of already processed licitacao codes."""
-        try:
-            if os.path.exists(self.processed_file):
-                with open(self.processed_file, 'r') as f:
-                    data = json.load(f)
-                    # Add basic validation
-                    processed_list = data.get("processed_compesa_processos", [])
-                    if isinstance(processed_list, list):
-                        logging.info(f"Loaded {len(processed_list)} processed codes from {self.processed_file}")
-                        return set(processed_list)
-                    else:
-                        logging.warning(f"Invalid format in {self.processed_file}, expected a list. Starting fresh.")
-                        return set()
-            else:
-                logging.info(f"Processed file not found ({self.processed_file}), starting fresh.")
-                return set()
-        except (json.JSONDecodeError, IOError) as e:
-            logging.error(f"Error loading processed file {self.processed_file}: {e}. Starting fresh.")
-            return set()
-
-    def _save_processed(self, processed_set: Set[str]) -> None:
-        """Saves the set of processed licitacao codes to the JSON file."""
-        try:
-            os.makedirs(os.path.dirname(self.processed_file), exist_ok=True)
-            with open(self.processed_file, 'w') as f:
-                sorted_list = sorted(list(processed_set))
-                json.dump({"processed_compesa_processos": sorted_list}, f, indent=2)
-            logging.info(f"Saved {len(processed_set)} processed codes to {self.processed_file}")
-        except IOError as e:
-            logging.error(f"Error saving processed file {self.processed_file}: {e}")
+        self.logger.info(f"PolimeroSearchDownloader initialized for {company_id} with output dir: {output_dir}")
+        self.logger.info(f"Target URL: {self.target_url}")
 
     async def setup_playwright(self):
         """Initialize Playwright browser."""
-        logging.info("Setting up Playwright...")
+        self.logger.info("Setting up Playwright...")
         try:
             # Start Playwright
             playwright = await async_playwright().start()
-            logging.info("Playwright instance started successfully")
+            self.logger.info("Playwright instance started successfully")
 
             # Launch browser
             browser = await playwright.chromium.launch(
                 headless=False,  # Set to False for visual debugging
                 slow_mo=250
             )
-            logging.info("Browser launched successfully")
+            self.logger.info("Browser launched successfully")
 
             # Create browser context
             context = await browser.new_context(
@@ -188,141 +131,139 @@ class PolimeroSearchDownloader:
                 viewport={"width": 1280, "height": 800}
             )
             context.set_default_timeout(60000)
-            logging.info("Browser context created with 60s timeout")
+            self.logger.info("Browser context created with 60s timeout")
 
             # Create page
             page = await context.new_page()
-            logging.info("Page created successfully")
+            self.logger.info("Page created successfully")
 
-            logging.info("Playwright setup complete")
+            self.logger.info("Playwright setup complete")
             return playwright, browser, context, page
         except Exception as e:
-            logging.error(f"CRITICAL ERROR in setup_playwright: {e}")
-            logging.error(traceback.format_exc())
+            self.logger.error(f"CRITICAL ERROR in setup_playwright: {e}")
+            self.logger.error(traceback.format_exc())
             raise
 
     async def teardown_playwright(self, browser, playwright):
         """Clean up Playwright resources."""
         try:
-            logging.info("Cleaning up Playwright resources...")
+            self.logger.info("Cleaning up Playwright resources...")
             if browser:
                 await browser.close()
-                logging.info("Browser closed")
+                self.logger.info("Browser closed")
             if playwright:
                 await playwright.stop()
-                logging.info("Playwright stopped")
+                self.logger.info("Playwright stopped")
         except Exception as e:
-            logging.error(f"Error during Playwright teardown: {e}")
-            logging.error(traceback.format_exc())
-    async def process_keyword(self, keyword: str, context: BrowserContext, page: Page, 
-                             processed_codes: Set[str]) -> List[Dict[str, Any]]:
+            self.logger.error(f"Error during Playwright teardown: {e}")
+            self.logger.error(traceback.format_exc())
+    async def process_keyword(self, keyword: str, context: BrowserContext, page: Page) -> List[Dict[str, Any]]:
         """
         Processes a single keyword: navigates, searches, identifies rows, and downloads files.
-        
+
         Args:
             keyword: The keyword to search for
             context: Playwright browser context
-            page: Playwright page 
-            processed_codes: Set of already processed tender IDs
-            
+            page: Playwright page
+
         Returns:
             List of dictionaries with processed tender information
         """
-        logging.info(f"\n===== PROCESSING KEYWORD: {keyword} =====")
+        self.logger.info(f"\n===== PROCESSING KEYWORD: {keyword} =====")
         processed_tenders = []
         try:
             # Step 1: Navigate to the bidding portal (for each keyword)
-            logging.info(f"Step 1: Navigating to {self.target_url} for keyword '{keyword}'")
+            self.logger.info(f"Step 1: Navigating to {self.target_url} for keyword '{keyword}'")
             await page.goto(self.target_url)
             await page.wait_for_load_state('networkidle')
-            logging.info("Page loaded")
+            self.logger.info("Page loaded")
 
             # Step 2: Find the content frame...
-            logging.info("Step 2: Finding the content frame...")
+            self.logger.info("Step 2: Finding the content frame...")
             content_frame = page.frame(name="mainform")
             if content_frame:
-                logging.info('Found the content frame using name="mainform"')
+                self.logger.info('Found the content frame using name="mainform"')
             else:
-                logging.warning('Could not find frame with name="mainform", falling back to searching by content')
+                self.logger.warning('Could not find frame with name="mainform", falling back to searching by content')
                 frames = page.frames
-                logging.info(f"Found {len(frames)} frames")
+                self.logger.info(f"Found {len(frames)} frames")
                 for frame in frames:
-                    logging.debug(f"Checking frame URL: {frame.url}")
+                    self.logger.debug(f"Checking frame URL: {frame.url}")
                     try:
                         # Check for a distinctive element within the frame
                         if await frame.locator('.HTMLTab:has-text("ACOMPANHAMENTO")').count() > 0:
                             content_frame = frame
-                            logging.info('Found the content frame by searching for ACOMPANHAMENTO tab text')
+                            self.logger.info('Found the content frame by searching for ACOMPANHAMENTO tab text')
                             break
                     except Exception as find_frame_err:
-                        logging.debug(f"Error checking frame {frame.url}: {find_frame_err}")
+                        self.logger.debug(f"Error checking frame {frame.url}: {find_frame_err}")
                         continue
 
             if not content_frame:
-                logging.error('Could not find a suitable content frame. Cannot proceed.')
+                self.logger.error('Could not find a suitable content frame. Cannot proceed.')
                 return processed_tenders
 
             # Step 3: Click on the ACOMPANHAMENTO tab...
-            logging.info("Step 3: Clicking on ACOMPANHAMENTO tab...")
+            self.logger.info("Step 3: Clicking on ACOMPANHAMENTO tab...")
             acompanhamento_tab_selector = '.HTMLTab:has-text("ACOMPANHAMENTO")'
             try:
                 await content_frame.locator(acompanhamento_tab_selector).click(timeout=10000)
                 await page.wait_for_load_state('networkidle', timeout=15000)
-                logging.info('Clicked on ACOMPANHAMENTO tab')
+                self.logger.info('Clicked on ACOMPANHAMENTO tab')
                 await page.wait_for_timeout(3000)
             except Exception as e:
-                logging.error(f"Failed to click ACOMPANHAMENTO tab: {e}")
-                logging.error(traceback.format_exc())
+                self.logger.error(f"Failed to click ACOMPANHAMENTO tab: {e}")
+                self.logger.error(traceback.format_exc())
                 return processed_tenders
 
             # Step 4: Find and click the specific search field for 'OBJETO'
-            logging.info("Step 4: Finding and clicking the search field for OBJETO...")
+            self.logger.info("Step 4: Finding and clicking the search field for OBJETO...")
             search_field_selector = 'div#TAcomp_filtro_3 input[data-camposql="objeto"]'
             try:
                 search_field = content_frame.locator(search_field_selector)
                 await search_field.wait_for(state="visible", timeout=10000)
                 await search_field.click(timeout=5000)
-                logging.info('Search field clicked')
+                self.logger.info('Search field clicked')
             except Exception as e:
-                logging.error(f"Could not find or click the OBJETO search field: {e}")
-                logging.error(traceback.format_exc())
+                self.logger.error(f"Could not find or click the OBJETO search field: {e}")
+                self.logger.error(traceback.format_exc())
                 return processed_tenders
 
             # Step 5: Type the keyword in the search field
-            logging.info(f'Step 5: Typing "{keyword}" in the search field...')
+            self.logger.info(f'Step 5: Typing "{keyword}" in the search field...')
             await search_field.fill(keyword)
             await page.keyboard.press('Enter')
-            logging.info('Waiting for search results to load...')
+            self.logger.info('Waiting for search results to load...')
             try:
                 await content_frame.locator('#TAcomp_corpo_2').wait_for(timeout=15000)
                 await page.wait_for_timeout(5000)
                 await page.wait_for_load_state('networkidle', timeout=10000)
-                logging.info(f'Entered "{keyword}" and waited for results.')
+                self.logger.info(f'Entered "{keyword}" and waited for results.')
             except PlaywrightTimeoutError:
-                logging.warning(f"Timed out waiting for search results table body for keyword '{keyword}'.")
+                self.logger.warning(f"Timed out waiting for search results table body for keyword '{keyword}'.")
             except Exception as e:
-                logging.error(f"Error waiting for search results: {e}")
-                logging.error(traceback.format_exc())
+                self.logger.error(f"Error waiting for search results: {e}")
+                self.logger.error(traceback.format_exc())
 
             # Step 6: Locate rows and download files using selectors
-            logging.info("Step 6: Locating table rows and processing entries from 2025...")
+            self.logger.info("Step 6: Locating table rows and processing entries from 2025...")
             table_body_selector = '#TAcomp_corpo_2'
             row_selector = f'{table_body_selector} div.HTMLTableBodyRow'
 
             try:
                 await content_frame.wait_for_selector(table_body_selector, timeout=10000)
                 rows = await content_frame.locator(row_selector).all()
-                logging.info(f"Found {len(rows)} rows in the results table for keyword '{keyword}'.")
+                self.logger.info(f"Found {len(rows)} rows in the results table for keyword '{keyword}'.")
 
                 if not rows:
-                    logging.warning(f"No rows found in the table for keyword '{keyword}'.")
+                    self.logger.warning(f"No rows found in the table for keyword '{keyword}'.")
                     return processed_tenders
 
                 for i, row in enumerate(rows):
                     licitacao_code = "N/A"
                     data_value = ""
                     objeto_value = ""
-                    
+
                     try:
                         cells = row.locator('div.HTMLTableBodyCell')
 
@@ -331,7 +272,7 @@ class PolimeroSearchDownloader:
                             licitacao_code_raw = await cells.nth(1).text_content(timeout=3000)
                             licitacao_code = licitacao_code_raw.strip() if licitacao_code_raw else "N/A"
                         except Exception as cell_err:
-                            logging.warning(f"Row {i+1}: Could not extract Licitacao code: {cell_err}")
+                            self.logger.warning(f"Row {i+1}: Could not extract Licitacao code: {cell_err}")
                             licitacao_code = "N/A"
 
                         # Extract date (to filter by 2025)
@@ -339,53 +280,53 @@ class PolimeroSearchDownloader:
                             data_value_raw = await cells.nth(3).text_content(timeout=3000)
                             data_value = data_value_raw.strip() if data_value_raw else ""
                         except Exception as cell_err:
-                             logging.warning(f"Row {i+1} ({licitacao_code}): Could not extract Data value: {cell_err}")
-                             data_value = ""
-                             
+                            self.logger.warning(f"Row {i+1} ({licitacao_code}): Could not extract Data value: {cell_err}")
+                            data_value = ""
+
                         # Extract the tender title (objeto)
                         try:
                             objeto_value_raw = await cells.nth(2).text_content(timeout=3000)
                             objeto_value = objeto_value_raw.strip() if objeto_value_raw else "Unknown object"
                         except Exception as cell_err:
-                             logging.warning(f"Row {i+1} ({licitacao_code}): Could not extract Objeto value: {cell_err}")
-                             objeto_value = "Unknown object"
+                            self.logger.warning(f"Row {i+1} ({licitacao_code}): Could not extract Objeto value: {cell_err}")
+                            objeto_value = "Unknown object"
 
-                        logging.debug(f"Row {i+1}: Licitacao='{licitacao_code}', Data='{data_value}', Objeto='{objeto_value}'")
+                        self.logger.debug(f"Row {i+1}: Licitacao='{licitacao_code}', Data='{data_value}', Objeto='{objeto_value}'")
 
                         # Skip if not 2025
                         if "2025" not in data_value:
-                            logging.debug(f"Skipping row {i+1} ({licitacao_code}) - DATA field ('{data_value}') does not contain '2025'.")
+                            self.logger.debug(f"Skipping row {i+1} ({licitacao_code}) - DATA field ('{data_value}') does not contain '2025'.")
                             continue
 
                         # Skip if invalid licitacao code
                         if licitacao_code == "N/A":
-                             logging.warning(f"Skipping row {i+1} due to missing licitacao code after extraction attempt.")
-                             continue
-                             
-                        # Skip if already processed
-                        if licitacao_code in processed_codes:
-                            logging.info(f"Skipping already processed licitacao: {licitacao_code}")
+                            self.logger.warning(f"Skipping row {i+1} due to missing licitacao code after extraction attempt.")
                             continue
 
-                        logging.info(f"Processing matching 2025 entry: Licitacao={licitacao_code}, Data={data_value}, Objeto={objeto_value}")
+                        # Skip if already processed using StateManager
+                        if self.state_manager.is_processed(licitacao_code):
+                            self.logger.info(f"Skipping already processed licitacao: {licitacao_code}")
+                            continue
+
+                        self.logger.info(f"Processing matching 2025 entry: Licitacao={licitacao_code}, Data={data_value}, Objeto={objeto_value}")
 
                         # Prepare source URL (for tender info)
                         source_url = self.target_url  # Base URL as a fallback
 
                         # Find and click the green download arrow in the ANEXOS column
-                        logging.info(f"Attempting download for {licitacao_code}")
+                        self.logger.info(f"Attempting download for {licitacao_code}")
                         download_successful = False
                         download_path = ""
                         zip_path = ""
-                        
+
                         try:
                             # The download button is in the first cell (ANEXOS column)
                             anexos_cell = cells.first
-                            
+
                             # Try multiple selectors for the green download arrow
                             download_selectors = [
                                 'img[src*="download"]',
-                                'img[src*="arrow"]', 
+                                'img[src*="arrow"]',
                                 'img[src*="seta"]',
                                 'img[title*="Download"]',
                                 'img[title*="Baixar"]',
@@ -399,41 +340,41 @@ class PolimeroSearchDownloader:
                                 '[onclick*="Download"]',
                                 'img'  # fallback to any image in the cell
                             ]
-                            
+
                             download_element = None
                             used_selector = None
-                            
+
                             # Try each selector until we find a clickable element
                             for selector in download_selectors:
                                 try:
                                     potential_elements = anexos_cell.locator(selector)
                                     element_count = await potential_elements.count()
-                                    
+
                                     if element_count > 0:
-                                        logging.debug(f"Found {element_count} element(s) with selector '{selector}' for {licitacao_code}")
-                                        
+                                        self.logger.debug(f"Found {element_count} element(s) with selector '{selector}' for {licitacao_code}")
+
                                         # Try to get element attributes for debugging
                                         first_element = potential_elements.first
                                         try:
                                             src = await first_element.get_attribute('src', timeout=1000)
-                                            onclick = await first_element.get_attribute('onclick', timeout=1000) 
+                                            onclick = await first_element.get_attribute('onclick', timeout=1000)
                                             title = await first_element.get_attribute('title', timeout=1000)
                                             tag_name = await first_element.evaluate('el => el.tagName', timeout=1000)
-                                            logging.debug(f"Element info - Tag: {tag_name}, Src: {src}, Onclick: {onclick}, Title: {title}")
+                                            self.logger.debug(f"Element info - Tag: {tag_name}, Src: {src}, Onclick: {onclick}, Title: {title}")
                                         except:
                                             pass
-                                        
+
                                         download_element = first_element
                                         used_selector = selector
                                         break
-                                        
+
                                 except Exception as selector_err:
-                                    logging.debug(f"Selector '{selector}' failed: {selector_err}")
+                                    self.logger.debug(f"Selector '{selector}' failed: {selector_err}")
                                     continue
-                            
+
                             if not download_element:
-                                logging.error(f"Could not find download button in ANEXOS cell for {licitacao_code}")
-                                
+                                self.logger.error(f"Could not find download button in ANEXOS cell for {licitacao_code}")
+
                                 # Save HTML for debugging
                                 try:
                                     cell_html = await anexos_cell.inner_html()
@@ -441,121 +382,116 @@ class PolimeroSearchDownloader:
                                     debug_filepath = os.path.join(self.debug_dir, debug_filename)
                                     with open(debug_filepath, 'w', encoding='utf-8') as f:
                                         f.write(cell_html)
-                                    logging.info(f"Saved ANEXOS cell HTML for debugging: {debug_filepath}")
+                                    self.logger.info(f"Saved ANEXOS cell HTML for debugging: {debug_filepath}")
                                 except Exception as debug_err:
-                                    logging.warning(f"Could not save debug HTML: {debug_err}")
-                                
+                                    self.logger.warning(f"Could not save debug HTML: {debug_err}")
+
                                 continue
-                            
-                            logging.info(f"Found download element using selector '{used_selector}' for {licitacao_code}")
-                            
+
+                            self.logger.info(f"Found download element using selector '{used_selector}' for {licitacao_code}")
+
                             # Attempt the download
                             async with content_frame.page.expect_download(timeout=30000) as download_info:
                                 await download_element.click(timeout=10000)
-                                logging.info(f"Download button clicked for {licitacao_code}")
-                                
+                                self.logger.info(f"Download button clicked for {licitacao_code}")
+
                             download = await download_info.value
                             sanitized_code = "".join(c if c.isalnum() or c in '-_' else '_' for c in licitacao_code)
                             temp_filename = f"{keyword.replace(' ', '_')}-{sanitized_code}.zip"
-                            
+
                             # Temporary download path
                             temp_download_path = os.path.join(self.download_dir, temp_filename)
                             os.makedirs(os.path.dirname(temp_download_path), exist_ok=True)
-                            
-                            logging.info(f"Saving download for {licitacao_code} to: {temp_download_path}")
+
+                            self.logger.info(f"Saving download for {licitacao_code} to: {temp_download_path}")
                             await download.save_as(temp_download_path)
-                            logging.info(f"File saved: {temp_download_path}")
-                            
+                            self.logger.info(f"File saved: {temp_download_path}")
+
                             # Create the final ZIP archive path
                             zip_filename = f"COMPESA_ACOMPANHAMENTO_{sanitized_code}.zip"
                             zip_path = os.path.join(self.archives_dir, zip_filename)
-                            
-                            # Create ZIP archive
-                            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                                zipf.write(temp_download_path, os.path.basename(temp_download_path))
-                                
-                            logging.info(f"ZIP archive created: {zip_path}")
-                            download_successful = True
-                            download_path = temp_download_path
-                            
-                            # Add to processed list
-                            processed_codes.add(licitacao_code)
-                            
-                            # Add tender information to results
-                            processed_tenders.append({
-                                "tender_id": licitacao_code,
-                                "title": objeto_value,
-                                "downloaded_zip_path": zip_path,
-                                "source_url": source_url
-                            })
-                            
-                        except Exception as download_err:
-                            logging.error(f"Error downloading for licitacao {licitacao_code}: {download_err}")
-                            logging.error(traceback.format_exc())
-                    
-                    except Exception as row_err:
-                        logging.error(f"Error processing row {i+1} ({licitacao_code}): {row_err}")
-                        logging.error(traceback.format_exc())
 
-                logging.info(f"Finished processing {len(rows)} rows for keyword '{keyword}'. Successfully processed {len(processed_tenders)} tenders.")
+                            # Create ZIP archive using shared utility
+                            if create_zip_archive([temp_download_path], zip_path, self.logger):
+                                self.logger.info(f"ZIP archive created: {zip_path}")
+                                download_successful = True
+                                download_path = temp_download_path
+
+                                # Mark as processed using StateManager
+                                self.state_manager.mark_processed(licitacao_code)
+
+                                # Add tender information to results
+                                processed_tenders.append({
+                                    "tender_id": licitacao_code,
+                                    "title": objeto_value,
+                                    "downloaded_zip_path": zip_path,
+                                    "source_url": source_url
+                                })
+
+                        except Exception as download_err:
+                            self.logger.error(f"Error downloading for licitacao {licitacao_code}: {download_err}")
+                            self.logger.error(traceback.format_exc())
+
+                    except Exception as row_err:
+                        self.logger.error(f"Error processing row {i+1} ({licitacao_code}): {row_err}")
+                        self.logger.error(traceback.format_exc())
+
+                self.logger.info(f"Finished processing {len(rows)} rows for keyword '{keyword}'. Successfully processed {len(processed_tenders)} tenders.")
 
             except PlaywrightTimeoutError as pte_table:
-                 logging.error(f"Timed out waiting for table elements for keyword '{keyword}': {pte_table}")
+                self.logger.error(f"Timed out waiting for table elements for keyword '{keyword}': {pte_table}")
             except Exception as e_table:
-                logging.error(f"Error locating or iterating through table rows for keyword '{keyword}': {e_table}")
-                logging.error(traceback.format_exc())
+                self.logger.error(f"Error locating or iterating through table rows for keyword '{keyword}': {e_table}")
+                self.logger.error(traceback.format_exc())
 
-            logging.info(f"===== FINISHED PROCESSING KEYWORD: {keyword} =====")
+            self.logger.info(f"===== FINISHED PROCESSING KEYWORD: {keyword} =====")
             return processed_tenders
 
         except Exception as e:
-            logging.error(f"CRITICAL ERROR processing keyword '{keyword}': {e}")
-            logging.error(traceback.format_exc())
+            self.logger.error(f"CRITICAL ERROR processing keyword '{keyword}': {e}")
+            self.logger.error(traceback.format_exc())
             return processed_tenders
             
     async def process_all_keywords(self, keywords: List[str]) -> List[Dict[str, Any]]:
         """
         Process all keywords and collect tender information.
-        
+
         Args:
             keywords: List of keywords to search for
-            
+
         Returns:
             List of dictionaries with processed tender information
         """
         all_processed_tenders = []
-        processed_codes = self._load_processed()
-        
+
         try:
             playwright, browser, context, page = await self.setup_playwright()
-            
+
             try:
                 for keyword in keywords:
-                    keyword_results = await self.process_keyword(keyword, context, page, processed_codes)
+                    keyword_results = await self.process_keyword(keyword, context, page)
                     all_processed_tenders.extend(keyword_results)
-                    
-                    # Save processed state after each keyword
-                    self._save_processed(processed_codes)
             finally:
                 if browser:
                     await self.teardown_playwright(browser, playwright)
-                
+
         except Exception as e:
-            logging.error(f"Error in process_all_keywords: {e}")
-            logging.error(traceback.format_exc())
-            
+            self.logger.error(f"Error in process_all_keywords: {e}")
+            self.logger.error(traceback.format_exc())
+
         return all_processed_tenders
+
 
 def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: Optional[str] = None) -> Dict[str, Any]:
     """
     Main handler function for COMPESA ACOMPANHAMENTO downloads.
-    
+
     Args:
         company_id: Identifier for the company
         output_dir: Base directory for all outputs
         keywords: List of keywords to search for
         notion_database_id: Optional Notion database ID (not used by this handler)
-        
+
     Returns:
         Dictionary with standardized structure:
         {
@@ -572,34 +508,34 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
             "error_message": Optional[str]
         }
     """
+    # Set up logger using shared utility
+    logger = setup_handler_logging(output_dir, HANDLER_NAME, company_id)
+
     if not keywords:
         # Default keywords if none provided
         keywords = DEFAULT_KEYWORDS
-    
-    error_message = None
-    downloader = PolimeroSearchDownloader(company_id, output_dir)
-    
+
+    logger.info(f"=== Starting COMPESA ACOMPANHAMENTO Handler (Company ID: {company_id}) ===")
+    logger.info(f"Output directory: {output_dir}")
+    logger.info(f"Keywords: {keywords}")
+
     try:
+        downloader = PolimeroSearchDownloader(company_id, output_dir, logger)
+
         # Create event loop and run async process
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         processed_tenders = loop.run_until_complete(downloader.process_all_keywords(keywords))
         loop.close()
-        
-        success = True
+
+        logger.info(f"=== COMPESA ACOMPANHAMENTO Handler completed. Processed {len(processed_tenders)} tenders ===")
+        return build_handler_response(True, company_id, processed_tenders, None)
+
     except Exception as e:
-        logging.error(f"Critical error in run_handler: {e}")
-        logging.error(traceback.format_exc())
-        processed_tenders = []
-        success = False
         error_message = f"Critical error: {str(e)}"
-    
-    return {
-        "success": success,
-        "company_id": company_id,
-        "new_tenders_processed": processed_tenders,
-        "error_message": error_message
-    }
+        logger.error(error_message)
+        logger.error(traceback.format_exc())
+        return build_handler_response(False, company_id, [], error_message)
 
 # For CLI testing
 if __name__ == "__main__":

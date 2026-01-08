@@ -35,6 +35,16 @@ from playwright.async_api import (
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
+# Import shared handler utilities
+from handlers.handler_utils import (
+    setup_handler_logging,
+    setup_output_directories,
+    StateManager,
+    clean_filename as utils_clean_filename,
+    create_zip_archive as utils_create_zip_archive,
+    build_handler_response,
+)
+
 # Default timeout for browser operations (in seconds)
 DEFAULT_TIMEOUT = 300
 
@@ -949,47 +959,36 @@ async def handle_copasa_download_fixed(
 def run_handler(
     company_id: str,
     output_dir: str,
-    keywords: List[str] = None,  # Changed from [] to None for consistency
+    keywords: List[str] = None,
     notion_database_id: Optional[str] = None
-) -> Dict[str, Any]:  # ✅ Fixed return type
+) -> Dict[str, Any]:
     """
     Main entry point for the COPASA download handler.
-    
+
     Args:
         company_id: Identifier for the company
         output_dir: Base directory for all outputs
         keywords: List of keywords to filter tenders
         notion_database_id: Optional Notion database ID (not used by this handler)
-        
+
     Returns:
-        Dictionary with standardized result structure:
-        {
-            "success": bool,
-            "company_id": str,
-            "new_tenders_processed": List[Dict],
-            "error_message": Optional[str]
-        }
+        Dictionary with standardized result structure
     """
-    # Set up logging
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-    basic_logger = logging.getLogger("COPASAHandler")
-    
-    basic_logger.info(f"🔧 FIXED: Starting COPASA handler for company_id: {company_id}")
-    basic_logger.info(f"🔑 FIXED: Keywords passed to handler: {keywords}")
-    
-    # Initialize standardized response structure
-    result = {
-        "success": False,
-        "company_id": company_id,
-        "new_tenders_processed": [],
-        "error_message": None
-    }
-    
+    global logger
+
+    # Set up logging using shared utility
+    handler_logger = setup_handler_logging(output_dir, "COPASA", company_id)
+    logger = handler_logger
+
+    logger.info(f"=== Starting COPASA Handler (Company ID: {company_id}) ===")
+    logger.info(f"Output directory: {output_dir}")
+    logger.info(f"Keywords: {keywords}")
+
     # Ensure we have some default keywords if none provided
     if not keywords:
         keywords = ['medidores', 'polimero', 'hidrômetro', 'tubo', 'tubos', 'polietileno', 'PEAD']
-        basic_logger.warning(f"⚠️ No keywords provided, using defaults: {keywords}")
-    
+        logger.warning(f"No keywords provided, using defaults: {keywords}")
+
     try:
         # Call the internal async handler
         processed_tenders = asyncio.run(
@@ -998,29 +997,21 @@ def run_handler(
                 output_dir=output_dir,
                 keywords=keywords,
                 timeout=DEFAULT_TIMEOUT,
-                headless=False  # Can be made configurable
+                headless=False
             )
         )
-        
-        # ✅ Wrap the result in standardized structure
+
         if processed_tenders:
-            result["success"] = True
-            result["new_tenders_processed"] = processed_tenders
-            basic_logger.info(f"✅ Successfully processed {len(processed_tenders)} tenders")
+            logger.info(f"=== COPASA Handler completed. Processed {len(processed_tenders)} tenders ===")
+            return build_handler_response(True, company_id, processed_tenders, None)
         else:
-            result["success"] = True  # Still successful even if no new tenders found
-            result["new_tenders_processed"] = []
-            basic_logger.info("ℹ️ No new tenders found matching criteria")
-        
+            logger.info("=== COPASA Handler completed. No new tenders found ===")
+            return build_handler_response(True, company_id, [], None)
+
     except Exception as e:
-        # ✅ Proper error handling with standardized structure
         error_message = f"Critical error in COPASA handler: {str(e)}"
-        basic_logger.error(error_message, exc_info=True)
-        result["success"] = False
-        result["error_message"] = error_message
-    
-    # ✅ Always return standardized structure
-    return result
+        logger.error(error_message, exc_info=True)
+        return build_handler_response(False, company_id, [], error_message)
 
 # --- CLI Execution (for testing) ---
 if __name__ == "__main__":

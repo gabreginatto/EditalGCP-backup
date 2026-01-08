@@ -23,6 +23,16 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional, Set, Any, Tuple
 
+# Import shared handler utilities
+from handlers.handler_utils import (
+    setup_handler_logging,
+    setup_output_directories,
+    StateManager,
+    clean_filename as utils_clean_filename,
+    create_zip_archive as utils_create_zip_archive,
+    build_handler_response,
+)
+
 # Import Playwright components with error handling
 try:
     from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeoutError
@@ -34,6 +44,9 @@ except ImportError:
         "error_message": "Playwright not installed. Run 'pip install playwright' and 'playwright install'"
     }))
     sys.exit(1)
+
+# Handler constants
+HANDLER_NAME = "CAGECE"
 
 
 def setup_logging(log_dir_path: str, company_id: str) -> logging.Logger:
@@ -1739,47 +1752,40 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
 def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: str = None, headless_mode: bool = True) -> Dict[str, Any]:
     """
     Main entry point for the CAGECE handler.
-    
+
     Args:
         company_id: Company identifier
         output_dir: Directory for outputs (downloads, logs, etc.)
         keywords: List of keywords to search for
         notion_database_id: Optional Notion database ID
         headless_mode: Whether to run browser in headless mode
-        
+
     Returns:
         Dictionary with standardized result format
     """
-    # Initialize configuration and logging
+    # Set up logging using shared utility
+    logger = setup_handler_logging(output_dir, HANDLER_NAME, company_id)
+
+    # Initialize configuration
     config = get_dynamic_config(output_dir, company_id)
-    logger = setup_logging(config['logs_dir'], company_id)
-    
+
     # Override headless mode from parameter
     config["headless_mode"] = headless_mode
-    
-    logger.info(f"CAGECE handler started for Company ID: {company_id}, Output Dir: {output_dir}")
-    logger.info(f"Using keywords: {keywords}")
-    
+
+    logger.info(f"=== Starting CAGECE Handler (Company ID: {company_id}) ===")
+    logger.info(f"Output directory: {output_dir}")
+    logger.info(f"Keywords: {keywords}")
+
     if not keywords:
         logger.warning("No keywords provided to CAGECE handler.")
-        return {
-            "success": False,
-            "company_id": company_id,
-            "new_tenders_processed": [],
-            "error_message": "No keywords provided for search."
-        }
+        return build_handler_response(False, company_id, [], "No keywords provided for search.")
 
     # Setup output directories
     try:
         setup_output_dirs(config, logger)
     except Exception as dir_error:
         logger.critical(f"Failed to create output directories: {dir_error}")
-        return {
-            "success": False,
-            "company_id": company_id,
-            "new_tenders_processed": [],
-            "error_message": f"Failed to create output directories: {dir_error}"
-        }
+        return build_handler_response(False, company_id, [], f"Failed to create output directories: {dir_error}")
 
     # List to collect all processed tenders
     all_processed_tenders = []
@@ -1842,19 +1848,13 @@ def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_da
                 except Exception:
                     pass
 
-    # Prepare final result in required format
-    result = {
-        "success": overall_success,
-        "company_id": company_id,
-        "new_tenders_processed": all_processed_tenders,
-        "error_message": error_message
-    }
-    
-    logger.info(f"CAGECE handler finished. Success: {overall_success}, Tenders processed: {len(all_processed_tenders)}")
-    if error_message:
-        logger.info(f"Error message: {error_message}")
-        
-    return result
+    # Log completion and return result using shared utility
+    if overall_success:
+        logger.info(f"=== CAGECE Handler completed. Processed {len(all_processed_tenders)} tenders ===")
+    else:
+        logger.error(f"=== CAGECE Handler failed. Error: {error_message} ===")
+
+    return build_handler_response(overall_success, company_id, all_processed_tenders, error_message)
 
 
 # Entry point for direct script execution

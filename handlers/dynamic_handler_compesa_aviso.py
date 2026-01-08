@@ -12,7 +12,7 @@ This handler is designed to work within the procurement document processing syst
 5. Returns standardized information about the processed tenders
 
 Usage (within the framework):
-    result = run_handler(company_id="COMPESA_AVISO", output_dir="/path/to/output", 
+    result = run_handler(company_id="COMPESA_AVISO", output_dir="/path/to/output",
                         keywords=["tubo", "polietileno"], notion_database_id="db_id")
 """
 
@@ -31,6 +31,16 @@ from pathlib import Path
 from urllib.parse import urlparse, unquote, urljoin
 from datetime import datetime
 from typing import Set, Dict, Optional, Tuple, List, Any
+
+# Import shared handler utilities
+from handlers.handler_utils import (
+    setup_handler_logging,
+    setup_output_directories,
+    StateManager,
+    clean_filename as utils_clean_filename,
+    create_zip_archive as utils_create_zip_archive,
+    build_handler_response,
+)
 
 # Import Playwright components
 try:
@@ -52,6 +62,9 @@ except ImportError:
         "error_message": "Playwright not installed. Run 'pip install playwright' and 'playwright install'"
     }))
     sys.exit(1)
+
+# Handler constants
+HANDLER_NAME = "COMPESA_AVISO"
 
 # --- Configuration ---
 DEFAULT_KEYWORDS = ["tubo", "polietileno", "PEAD", "polimero", "PAM", "hidrômetro", "medidor"]
@@ -1543,55 +1556,41 @@ async def _async_run_handler(company_id: str, output_dir: str, keywords: List[st
 def run_handler(company_id: str, output_dir: str, keywords: List[str] = None, notion_database_id: str = None, headless: bool = True) -> Dict[str, Any]:
     """
     Main entry point for the Compesa download handler.
-    
+
     Args:
         company_id: Identifier for the company (e.g., "COMPESA_AVISO")
         output_dir: Base directory for all outputs (logs, archives, temp files)
         keywords: List of keywords to search for in procurement documents
         notion_database_id: Optional Notion database ID (not used in this handler)
-        headless: Run browser in headless mode (default: True). Use --headless False to run with UI.
-        
+        headless: Run browser in headless mode (default: True).
+
     Returns:
-        Dict with standardized result format:
-        {
-            "success": true/false,
-            "company_id": "COMPANY_ID",
-            "new_tenders_processed": [
-                {
-                    "tender_id": "ID-123",
-                    "title": "Procurement Title", 
-                    "downloaded_zip_path": "path/to/archive.zip",
-                    "source_url": "https://company.com/tender/123"
-                }
-            ],
-            "error_message": null
-        }
+        Dict with standardized result format
     """
-    # Set up logging
-    print(f"RUN_HANDLER ENTRY: headless={headless}, type={type(headless)}")
-    logger = setup_logging(output_dir)
-    logger.info(f"Starting run_handler for company_id={company_id}, output_dir={output_dir}")
-    
+    # Set up logging using shared utility
+    logger = setup_handler_logging(output_dir, HANDLER_NAME, company_id)
+    logger.info(f"=== Starting COMPESA AVISO Handler (Company ID: {company_id}) ===")
+    logger.info(f"Output directory: {output_dir}")
+
     # Use default keywords if none provided
     if not keywords:
         keywords = DEFAULT_KEYWORDS
         logger.info(f"No keywords provided, using defaults: {keywords}")
     else:
         logger.info(f"Using provided keywords: {keywords}")
-    
+
     # Run the async function using asyncio.run
     try:
         result = asyncio.run(_async_run_handler(company_id, output_dir, keywords, logger, headless=headless))
-        logger.info(f"Handler completed with success={result['success']}, tenders processed={len(result['new_tenders_processed'])}")
+        if result.get('success'):
+            logger.info(f"=== COMPESA AVISO Handler completed. Processed {len(result.get('new_tenders_processed', []))} tenders ===")
+        else:
+            logger.error(f"=== COMPESA AVISO Handler failed. Error: {result.get('error_message')} ===")
         return result
     except Exception as e:
-        logger.critical(f"Fatal error in run_handler: {e}", exc_info=True)
-        return {
-            "success": False,
-            "company_id": company_id,
-            "new_tenders_processed": [],
-            "error_message": f"Fatal error in run_handler: {e}"
-        }
+        error_message = f"Fatal error in run_handler: {e}"
+        logger.critical(error_message, exc_info=True)
+        return build_handler_response(False, company_id, [], error_message)
 
 # For CLI testing (backward compatibility)
 if __name__ == "__main__":

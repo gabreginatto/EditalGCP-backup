@@ -18,19 +18,25 @@ Workflow:
 
 import os
 import sys
-import json
-import time
 import logging
 import re
 import traceback
 import asyncio
 import shutil
-import zipfile
 import requests
-from pathlib import Path
-from urllib.parse import urlparse, unquote, urljoin
+from urllib.parse import unquote, urljoin
 from datetime import datetime
-from typing import Set, Dict, Optional, Tuple, List, Any, Union
+from typing import Set, Dict, Optional, Tuple, List, Any
+
+# Import shared handler utilities
+from handlers.handler_utils import (
+    setup_handler_logging,
+    setup_output_directories,
+    StateManager,
+    clean_filename,
+    create_zip_archive,
+    build_handler_response,
+)
 
 # Import Playwright components
 try:
@@ -42,7 +48,9 @@ try:
         Error as PlaywrightError,
         BrowserContext
     )
+    import json
 except ImportError:
+    import json
     # If playwright is not installed, return error JSON and exit
     print(json.dumps({
         "success": False,
@@ -50,155 +58,12 @@ except ImportError:
     }))
     sys.exit(1)
 
-# Logger will be configured by setup_logging() called within run_handler.
-logger = logging.getLogger("SaneparHandler") # Placeholder, will be reconfigured
-
-def setup_logging(log_output_dir: str, company_id: str, handler_name: str = "SaneparHandler") -> logging.Logger:
-    """Configures and returns a logger for the handler."""
-    current_logger = logging.getLogger(handler_name)
-    current_logger.handlers.clear() # Remove any existing handlers
-    current_logger.propagate = False # Prevent duplicate logs in parent loggers
-
-    log_dir_path = os.path.join(log_output_dir, "logs")
-    os.makedirs(log_dir_path, exist_ok=True)
-
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    log_file_name = f"dynamic_handler_{handler_name.lower()}_{company_id}_{timestamp}.log"
-    log_file_path = os.path.join(log_dir_path, log_file_name)
-
-    # Create file handler
-    file_handler = logging.FileHandler(log_file_path, encoding='utf-8')
-    file_formatter = logging.Formatter('%(asctime)s - %(levelname)s - [%(name)s:%(lineno)d] - %(message)s')
-    file_handler.setFormatter(file_formatter)
-
-    # Create stream handler (for console output)
-    stream_handler = logging.StreamHandler(sys.stdout)
-    stream_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s') # Simpler format for console
-    stream_handler.setFormatter(stream_formatter)
-
-    current_logger.addHandler(file_handler)
-    current_logger.addHandler(stream_handler)
-    current_logger.setLevel(logging.INFO) # Default to INFO, can be made configurable
-
-    current_logger.info(f"Logging initialized. Log file: {log_file_path}")
-    return current_logger
-
-# --- Configuration ---
-ARCHIVE_SUBDIR_NAME = "archives" # Name of the archive subdirectory within output_dir
-PROCESSED_FILE_NAME = "processed_sanepar.json" # Name of the state file within output_dir
+# --- Handler Constants ---
+HANDLER_NAME = "SANEPAR"
 BASE_URL = "https://licitacoes.sanepar.com.br/"
-# --- Processed State Management ---
-def load_processed(processed_file_path: str) -> Set[str]:
-    """Loads the set of processed item identifiers from the state file."""
-    if not os.path.exists(processed_file_path):
-        try:
-            # Ensure parent directory exists
-            os.makedirs(os.path.dirname(processed_file_path), exist_ok=True)
-            with open(processed_file_path, 'w', encoding='utf-8') as f:
-                json.dump([], f)
-            logger.info(f"Initialized new processed items file: {processed_file_path}")
-        except OSError as e:
-            logger.error(f"OSError creating processed items file {processed_file_path}: {e}")
-            return set() # Return empty if directory creation fails
-        except Exception as e:
-            logger.error(f"Failed to create or initialize processed items file {processed_file_path}: {e}")
-            return set() # Return empty if creation fails
-        return set()
-    try:
-        with open(processed_file_path, 'r', encoding='utf-8') as f:
-            return set(json.load(f))
-    except FileNotFoundError:
-        logger.warning(f"Processed items file not found {processed_file_path}, treating as empty. Will create on save.")
-        return set()
-    except json.JSONDecodeError as e:
-        logger.error(f"Error decoding JSON from processed items file {processed_file_path}: {e}. Treating as empty.")
-        # Optionally, attempt to re-initialize or backup the corrupted file here
-        return set()
-    except Exception as e:
-        logger.error(f"Unexpected error loading processed items file {processed_file_path}: {e}")
-        return set()
 
-def save_processed(processed_set: Set[str], processed_file_path: str):
-    """Saves the set of processed item identifiers to the state file."""
-    try:
-        os.makedirs(os.path.dirname(processed_file_path), exist_ok=True)
-        with open(processed_file_path, 'w', encoding='utf-8') as f:
-            json.dump(sorted(list(processed_set)), f, indent=2)
-        logger.debug(f"Saved {len(processed_set)} items to processed file: {processed_file_path}")
-    except Exception as e:
-        logger.error(f"Failed to save processed items to file {processed_file_path}: {e}")
-
-# --- Helper Functions ---
-def setup_output_dirs(base_dir):
-    """Ensure all necessary output directories exist relative to the base download dir."""
-    base_dir_abs = os.path.abspath(base_dir)
-    logger.info(f"Setting up directories relative to: {base_dir_abs}")
-
-    output_dirs = {
-        'pdf': os.path.join(base_dir_abs, 'pdfs'),
-        'archive': os.path.join(base_dir_abs, ARCHIVE_SUBDIR_NAME),
-        'debug': os.path.join(base_dir_abs, 'debug'),
-        'logs': os.path.join(base_dir_abs, 'logs'), # Log directory within the main output_dir
-        'screenshots': os.path.join(base_dir_abs, 'debug', 'screenshots'),
-        'temp': os.path.join(base_dir_abs, 'temp')
-    }
-
-    for key, dir_path in output_dirs.items():
-        try:
-            os.makedirs(dir_path, exist_ok=True)
-        except OSError as e:
-            logger.error(f"Failed to create directory {dir_path}: {e}")
-            raise
-
-    return output_dirs
-
-def clean_filename(filename: Optional[str], max_length: int = 100) -> str:
-    """Clean a filename to make it safe for the filesystem."""
-    if not filename:
-        return f"unknown_file_{int(time.time())}"
-    # Remove path components
-    filename = os.path.basename(filename)
-    # Replace problematic characters
-    filename = re.sub(r'[\\/*?:"<>|\n\r]', '_', filename)
-    # Replace multiple spaces/underscores with a single underscore
-    filename = re.sub(r'[\s_]+', '_', filename)
-    # Remove leading/trailing underscores/spaces
-    filename = filename.strip('_ ')
-    # Limit length
-    if len(filename) > max_length:
-        name, ext = os.path.splitext(filename)
-        ext = ext[:max_length] # Ensure extension doesn't exceed max length either
-        name = name[:max_length - len(ext)]
-        filename = name + ext
-    # Handle case where filename becomes empty after cleaning
-    if not filename:
-        return f"cleaned_empty_{int(time.time())}"
-    return filename
-def create_zip_archive(file_paths: List[str], output_zip_path: str) -> bool:
-    """Create a ZIP archive containing multiple files."""
-    if not file_paths:
-        logger.warning(f"No files provided to create zip: {output_zip_path}")
-        return False
-
-    try:
-        logger.info(f"Creating ZIP archive: {output_zip_path} with {len(file_paths)} file(s)")
-        with zipfile.ZipFile(output_zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-            for file_path in file_paths:
-                if os.path.exists(file_path):
-                    zipf.write(file_path, os.path.basename(file_path))
-                    logger.debug(f"Added {os.path.basename(file_path)} to {os.path.basename(output_zip_path)}")
-                else:
-                    logger.warning(f"File not found, cannot add to zip: {file_path}")
-        logger.info(f"Successfully created ZIP archive: {output_zip_path}")
-        return True
-    except Exception as e:
-        logger.error(f"Error creating ZIP archive {output_zip_path}: {e}", exc_info=True)
-        if os.path.exists(output_zip_path):
-            try:
-                os.remove(output_zip_path)
-            except Exception as rm_e:
-                logger.error(f"Failed to remove partial zip {output_zip_path}: {rm_e}")
-        return False
+# Global logger - will be set up in run_handler
+logger: Optional[logging.Logger] = None
 
 async def generate_lot_pdf(page: Page, context: BrowserContext, pdf_path: str, 
                           logger: logging.Logger, keywords: Optional[List[str]] = None) -> bool:
@@ -696,22 +561,23 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
 
     return newly_processed_in_this_run, processed_tenders_on_page
 
-async def _run_handler_async(company_id: str, output_dir: str, keywords: List[str], notion_database_id: Optional[str] = None) -> Dict[str, Any]:
+async def _run_handler_async(company_id: str, output_dir: str, keywords: List[str],
+                             handler_logger: logging.Logger, state_manager: StateManager,
+                             output_dirs: Dict[str, Any]) -> Dict[str, Any]:
     """Async implementation of the handler function."""
-    global logger # Use global logger
-    logger = setup_logging(output_dir, company_id, handler_name="SaneparHandler")
+    global logger
+    logger = handler_logger
 
-    playwright = None; browser = None; context = None
-    overall_success = False; processed_new_items_count = 0; error_message = None
-    all_processed_tenders = [] # List to store standardized tender info for framework
+    playwright = None
+    browser = None
+    context = None
+    overall_success = False
+    error_message = None
+    all_processed_tenders = []
 
     try:
-        # Ensure output_dir is absolute
         output_dir_abs = os.path.abspath(output_dir)
-        output_dirs = setup_output_dirs(output_dir_abs)
-        
-        processed_file_path = os.path.join(output_dir_abs, PROCESSED_FILE_NAME)
-        processed_state = load_processed(processed_file_path)
+        processed_state = state_manager.processed_set
 
         playwright = await async_playwright().start()
         
@@ -759,17 +625,16 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
 
         processed_new_items_count = len(newly_processed_ids)
         if newly_processed_ids:
-            updated_state = processed_state.union(newly_processed_ids)
-            save_processed(updated_state, processed_file_path)
-            overall_success = True # Considered success if we processed *something* new
-        elif not newly_processed_ids and processed_state:
-             logger.info(f"No new processes matching keywords found on {search_url_to_use} in this run.")
-             overall_success = True # Still success, just nothing new to do
+            # Update state using StateManager
+            state_manager.add_batch(list(newly_processed_ids))
+            overall_success = True
+        elif not newly_processed_ids and state_manager.count > 0:
+            logger.info(f"No new processes matching keywords found on {search_url_to_use} in this run.")
+            overall_success = True
         else:
-             logger.warning(f"No processes found or processed on {search_url_to_use}.")
-             # If the initial page load failed inside process_search_page, overall_success might be false
-             overall_success = False # Mark as fail if nothing was processed AND state is empty
-             error_message = "Failed to find or process any relevant rows on the search page."
+            logger.warning(f"No processes found or processed on {search_url_to_use}.")
+            overall_success = False
+            error_message = "Failed to find or process any relevant rows on the search page."
 
     except Exception as e:
         logger.critical(f"Critical error in run_handler for {company_id}: {e}", exc_info=True)
@@ -778,61 +643,80 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
     finally:
         # Graceful cleanup
         if context:
-            try: await context.close()
-            except Exception as e: logger.error(f"Error closing browser context: {e}")
+            try:
+                await context.close()
+            except Exception as e:
+                logger.error(f"Error closing browser context: {e}")
         if browser:
-            try: await browser.close()
-            except Exception as e: logger.error(f"Error closing browser: {e}")
+            try:
+                await browser.close()
+            except Exception as e:
+                logger.error(f"Error closing browser: {e}")
         if playwright:
-            try: await playwright.stop()
-            except Exception as e: logger.error(f"Error stopping Playwright: {e}")
+            try:
+                await playwright.stop()
+            except Exception as e:
+                logger.error(f"Error stopping Playwright: {e}")
         logger.info("Playwright resources cleaned up.")
 
-    return {
-        "success": overall_success,
-        "company_id": company_id,
-        "new_tenders_processed": all_processed_tenders,
-        "error_message": error_message
-    }
+    return build_handler_response(overall_success, company_id, all_processed_tenders, error_message)
 
 def run_handler(company_id: str, output_dir: str, keywords: List[str], notion_database_id: Optional[str] = None) -> Dict[str, Any]:
     """
     Main entry point for the handler. Runs the async handler in an event loop.
-    
+
     Args:
         company_id: Identifier for the company
         output_dir: Base directory for all outputs
         keywords: List of keywords to filter tenders
         notion_database_id: Optional Notion database ID for context
-        
+
     Returns:
         Dictionary with standardized result structure
     """
-    # Run the async handler in an event loop
+    global logger
+
+    # Set up logger using shared utility
+    handler_logger = setup_handler_logging(output_dir, HANDLER_NAME, company_id)
+    logger = handler_logger
+
+    logger.info(f"=== Starting SANEPAR Handler (Company ID: {company_id}) ===")
+    logger.info(f"Output directory: {output_dir}")
+    logger.info(f"Keywords: {keywords}")
+
     try:
-        loop = asyncio.get_event_loop()
-    except RuntimeError:
-        # Create a new event loop if one doesn't exist
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    
-    try:
-        result = loop.run_until_complete(_run_handler_async(company_id, output_dir, keywords, notion_database_id))
-        return result
-    except Exception as e:
-        # If something goes wrong, log it and return a standardized error response
-        error_msg = f"Error running handler for {company_id}: {str(e)}"
-        if logger:
-            logger.critical(error_msg, exc_info=True)
+        # Set up directories using shared utility
+        output_dirs = setup_output_directories(output_dir, logger)
+
+        # Set up state manager using shared utility
+        state_manager = StateManager(
+            output_dir=output_dirs['base'],
+            company_id=company_id,
+            logger=logger
+        )
+
+        # Run the async handler in an event loop
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+
+        result = loop.run_until_complete(_run_handler_async(
+            company_id, output_dir, keywords, handler_logger, state_manager, output_dirs
+        ))
+
+        if result.get('success'):
+            logger.info(f"=== SANEPAR Handler completed successfully. Processed {len(result.get('new_tenders_processed', []))} tenders ===")
         else:
-            print(error_msg, file=sys.stderr)
-        
-        return {
-            "success": False,
-            "company_id": company_id,
-            "new_tenders_processed": [],
-            "error_message": error_msg
-        }
+            logger.error(f"=== SANEPAR Handler failed. Error: {result.get('error_message')} ===")
+
+        return result
+
+    except Exception as e:
+        error_msg = f"Error running handler for {company_id}: {str(e)}"
+        logger.critical(error_msg, exc_info=True)
+        return build_handler_response(False, company_id, [], error_msg)
 
 
 if __name__ == "__main__":

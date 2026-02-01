@@ -284,10 +284,16 @@ class TestHealthCheckEndpoints:
 
     @pytest.fixture
     def client(self, mock_env_vars):
-        """Create Flask test client."""
+        """Create Flask test client with module-level token patched."""
+        import app.main as app_module
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
         app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        try:
+            with app.test_client() as client:
+                yield client
+        finally:
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
 
     def test_health_returns_200(self, client):
         """Health endpoint should return 200."""
@@ -339,10 +345,16 @@ class TestReadinessEndpoint:
 
     @pytest.fixture
     def client(self, mock_env_vars):
-        """Create Flask test client."""
+        """Create Flask test client with module-level token patched."""
+        import app.main as app_module
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
         app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        try:
+            with app.test_client() as client:
+                yield client
+        finally:
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
 
     def test_ready_endpoint_exists(self, client):
         """Ready endpoint should exist."""
@@ -394,10 +406,16 @@ class TestRequireAuthDecorator:
 
     @pytest.fixture
     def client(self, mock_env_vars):
-        """Create Flask test client."""
+        """Create Flask test client with module-level token patched."""
+        import app.main as app_module
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
         app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        try:
+            with app.test_client() as client:
+                yield client
+        finally:
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
 
     def test_missing_auth_token_returns_401(self, client):
         """Should return 401 for missing auth token."""
@@ -438,10 +456,16 @@ class TestRequireJsonDecorator:
 
     @pytest.fixture
     def client(self, mock_env_vars):
-        """Create Flask test client."""
+        """Create Flask test client with module-level token patched."""
+        import app.main as app_module
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
         app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        try:
+            with app.test_client() as client:
+                yield client
+        finally:
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
 
     def test_non_json_content_type_returns_400(self, client):
         """Should return 400 for non-JSON content type."""
@@ -493,10 +517,16 @@ class TestSecurityHeaders:
 
     @pytest.fixture
     def client(self, mock_env_vars):
-        """Create Flask test client."""
+        """Create Flask test client with module-level token patched."""
+        import app.main as app_module
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
         app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        try:
+            with app.test_client() as client:
+                yield client
+        finally:
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
 
     def test_x_content_type_options(self, client):
         """Should have X-Content-Type-Options: nosniff."""
@@ -566,10 +596,16 @@ class TestWebhookEndpoint:
 
     @pytest.fixture
     def client(self, mock_env_vars):
-        """Create Flask test client."""
+        """Create Flask test client with module-level token patched."""
+        import app.main as app_module
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
         app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        try:
+            with app.test_client() as client:
+                yield client
+        finally:
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
 
     def test_missing_company_id_returns_400(self, client):
         """Should return 400 when company_id is missing."""
@@ -760,10 +796,16 @@ class TestGracefulShutdown:
 
     @pytest.fixture
     def client(self, mock_env_vars):
-        """Create Flask test client."""
+        """Create Flask test client with module-level token patched."""
+        import app.main as app_module
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
         app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        try:
+            with app.test_client() as client:
+                yield client
+        finally:
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
 
     @patch('app.main._shutdown_requested', True)
     def test_webhook_rejects_during_shutdown(self, client):

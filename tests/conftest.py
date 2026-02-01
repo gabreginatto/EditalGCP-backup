@@ -168,11 +168,20 @@ def flask_test_client(mock_env_vars):
     """Create Flask test client.
 
     Skips tests if required dependencies (Flask, google-cloud) are not installed.
+    Note: We need to patch the module-level FLASK_APP_SECURITY_TOKEN variable
+    because it's read at module import time before our fixtures run.
     """
     try:
-        from app.main import app
-        app.config['TESTING'] = True
-        with app.test_client() as client:
-            yield client
+        import app.main as app_module
+        # Patch the module-level variable that was read at import time
+        original_token = app_module.FLASK_APP_SECURITY_TOKEN
+        app_module.FLASK_APP_SECURITY_TOKEN = "test_security_token_123"
+        app_module.app.config['TESTING'] = True
+        try:
+            with app_module.app.test_client() as client:
+                yield client
+        finally:
+            # Restore original value
+            app_module.FLASK_APP_SECURITY_TOKEN = original_token
     except ImportError as e:
         pytest.skip(f"Flask app dependencies not available: {e}")

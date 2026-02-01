@@ -144,16 +144,20 @@ def create_tender_page(
                 "rich_text": [{"text": {"content": analysis_data["estimated_total_value"]}}]
             }
         
-        # Process information
+        # Process information - only set date if conversion succeeds (non-empty)
         if analysis_data.get("opening_date"):
-            properties["Data de Abertura"] = {
-                "date": {"start": _convert_to_iso_date(analysis_data["opening_date"])}
-            }
-        
+            iso_date = _convert_to_iso_date(analysis_data["opening_date"])
+            if iso_date:
+                properties["Data de Abertura"] = {"date": {"start": iso_date}}
+            else:
+                logging.warning(f"Could not convert opening_date to ISO format: {analysis_data['opening_date']}")
+
         if analysis_data.get("proposal_deadline"):
-            properties["Prazo Propostas"] = {
-                "date": {"start": _convert_to_iso_date(analysis_data["proposal_deadline"])}
-            }
+            iso_date = _convert_to_iso_date(analysis_data["proposal_deadline"])
+            if iso_date:
+                properties["Prazo Propostas"] = {"date": {"start": iso_date}}
+            else:
+                logging.warning(f"Could not convert proposal_deadline to ISO format: {analysis_data['proposal_deadline']}")
         
         if analysis_data.get("city"):
             properties["Município"] = {"rich_text": [{"text": {"content": analysis_data["city"]}}]}

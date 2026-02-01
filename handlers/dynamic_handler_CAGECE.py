@@ -80,8 +80,8 @@ def setup_logging(log_dir_path: str, company_id: str) -> logging.Logger:
     file_formatter = logging.Formatter('%(asctime)s - %(levelname)s - [%(name)s:%(lineno)d] - %(message)s')
     file_handler.setFormatter(file_formatter)
     
-    # Create console handler
-    console_handler = logging.StreamHandler(sys.stdout)
+    # Create console handler - use stderr to avoid corrupting JSON output
+    console_handler = logging.StreamHandler(sys.stderr)
     console_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
     console_handler.setFormatter(console_formatter)
     

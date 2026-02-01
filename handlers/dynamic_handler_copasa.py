@@ -72,12 +72,12 @@ COPASA_EXPECTED_HEADERS = [
 COPASA_MAX_SCROLL_ATTEMPTS = 200
 COPASA_MIN_STABLE_ITERATIONS_TO_FINISH = 3
 
-# Configure basic logging
+# Configure basic logging - use stderr to avoid corrupting JSON output
 logging.basicConfig(
     level=logging.DEBUG,  # Enable DEBUG level
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.StreamHandler(sys.stdout)
+        logging.StreamHandler(sys.stderr)
     ]
 )
 logger = logging.getLogger("COPASAHandler")
@@ -100,9 +100,9 @@ def setup_logging(output_dir: str, company_id: str) -> logging.Logger:
     file_handler = logging.FileHandler(log_path, encoding='utf-8')
     file_handler.setLevel(logging.DEBUG)
     
-    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler = logging.StreamHandler(sys.stderr)
     console_handler.setLevel(logging.INFO)
-    
+
     formatter = logging.Formatter('%(asctime)s - %(levelname)s - [%(name)s:%(lineno)d] - %(message)s')
     file_handler.setFormatter(formatter)
     console_handler.setFormatter(formatter)

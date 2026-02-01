@@ -19,13 +19,13 @@ from utils.gdrive_utils import initialize_gdrive_service, upload_file_to_gdrive,
 from utils.notion_utils import create_tender_page, NotionAPIError # initialize_notion_client is called within these
 from config.app_config import get_company_config
 
-# Placeholder for analyze_zip, which will be in analyzers/__init__.py (workflow step 9)
-# This allows the Flask app to be developed somewhat independently.
+# Import sync version of analyze_zip for use in Flask (sync context)
+# analyze_zip is async, so we use analyze_zip_sync wrapper for Flask routes
 try:
-    from analyzers import analyze_zip
+    from analyzers import analyze_zip_sync
 except ImportError:
-    def analyze_zip(zip_path: str, company_id: str | None = None) -> str:
-        logging.warning(f"analyze_zip function not found or 'analyzers' module missing. Using placeholder for {zip_path}.")
+    def analyze_zip_sync(zip_path: str, company_id: str | None = None) -> str:
+        logging.warning(f"analyze_zip_sync function not found or 'analyzers' module missing. Using placeholder for {zip_path}.")
         return f"Placeholder AI summary for {os.path.basename(zip_path)} (Company: {company_id}). Full analysis pending analyzer integration."
 
 app = Flask(__name__)
@@ -489,13 +489,13 @@ def trigger_handler_webhook():
                 "status": "Em Análise" # Initial status after processing
             }
 
-            # Invoke analyze_zip()
+            # Invoke analyze_zip_sync() - using sync version for Flask context
             try:
                 logger.info(f"Analyzing ZIP for tender {tender_id}: {current_zip_path}")
-                # Pass company_id to analyze_zip if it can use it for context
-                ai_summary = analyze_zip(current_zip_path, company_id=company_id)
+                # Pass company_id to analyze_zip_sync for context
+                ai_summary = analyze_zip_sync(current_zip_path, company_id=company_id)
                 tender_data_for_notion["ai_summary"] = ai_summary
-                logger.info(f"AI Summary for {tender_id}: {ai_summary[:100]}...") # Log snippet
+                logger.info(f"AI Summary for {tender_id}: {ai_summary[:100] if ai_summary else 'None'}...")
             except Exception as e:
                 logger.error(f"Error analyzing ZIP for tender {tender_id}: {e}", exc_info=True)
                 results["errors"].append(f"Analysis Error ({tender_id}): {e}")

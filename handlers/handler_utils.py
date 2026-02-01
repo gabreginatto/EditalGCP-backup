@@ -122,8 +122,8 @@ def setup_handler_logging(
     )
     file_handler.setFormatter(file_formatter)
 
-    # Console handler with simpler format
-    console_handler = logging.StreamHandler(sys.stdout)
+    # Console handler with simpler format - use stderr to avoid corrupting JSON output
+    console_handler = logging.StreamHandler(sys.stderr)
     console_handler.setLevel(log_level)
     console_formatter = logging.Formatter(
         '%(asctime)s - %(levelname)s - %(message)s'

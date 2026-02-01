@@ -134,14 +134,14 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
         "selectors": {
             # Main Form & Search Fields
             "main_form": "#formularioDeCrud",
-            "organization_dropdown": "#formularioDeCrud\:promotorCotacaoDecoration\:promotorLicitacao",
-            "acquisition_nature_dropdown": "#formularioDeCrud\:naturezaAquisicaoDecoration\:naturezaAquisicao",
-            "object_input": "#formularioDeCrud\:objetoContratacaoDecoration\:objetoContratacao",
-            "object_input_fallback": 'textarea[id="formularioDeCrud:objetoCotacaoDecoration:objetoCoep"]', 
-            "search_button": '#formularioDeCrud\:pesquisar',
+            "organization_dropdown": r"#formularioDeCrud\:promotorCotacaoDecoration\:promotorLicitacao",
+            "acquisition_nature_dropdown": r"#formularioDeCrud\:naturezaAquisicaoDecoration\:naturezaAquisicao",
+            "object_input": r"#formularioDeCrud\:objetoContratacaoDecoration\:objetoContratacao",
+            "object_input_fallback": 'textarea[id="formularioDeCrud:objetoCotacaoDecoration:objetoCoep"]',
+            "search_button": r'#formularioDeCrud\:pesquisar',
             "search_button_fallback": 'input[value="Pesquisar"]',
-            "start_date_input": "#formularioDeCrud\:inicioAcolhimentoDecoration\:inicioAcolhimentoPropostasInputDate",
-            "start_date_button": "#formularioDeCrud\:inicioAcolhimentoDecoration\:inicioAcolhimentoPropostasPopupButton",
+            "start_date_input": r"#formularioDeCrud\:inicioAcolhimentoDecoration\:inicioAcolhimentoPropostasInputDate",
+            "start_date_button": r"#formularioDeCrud\:inicioAcolhimentoDecoration\:inicioAcolhimentoPropostasPopupButton",
             "calendar_popup": 'table.rich-calendar-popup[style*="z-index"]',
             "calendar_header": 'td.rich-calendar-header',
             "prev_year_button": 'div[onclick*="prevYear"]',
@@ -150,17 +150,17 @@ def get_dynamic_config(base_output_dir: str, company_id: str, search_keyword_ove
             "next_month_button": 'div[onclick*="nextMonth"]',
             "calendar_day_cell": 'td.rich-calendar-cell:not(.rich-calendar-boundary-dates)',
             "calendar_apply_button": 'div[onclick*="close(true)"]',
-            "results_table": '#formularioDeCrud\:pagedDataTable',
-            "results_row_radio_img_generic": "table#formularioDeCrud\:pagedDataTable tbody tr td.primeiraColuna img[style*='cursor:pointer']",
+            "results_table": r'#formularioDeCrud\:pagedDataTable',
+            "results_row_radio_img_generic": r"table#formularioDeCrud\:pagedDataTable tbody tr td.primeiraColuna img[style*='cursor:pointer']",
             "visualize_button": 'input[value="Visualizar"]',
             "visualize_button_enabled": 'input[value="Visualizar"]:not([disabled])',
             "doc_tables": [
-                '#formularioDeCrud\:docTermoListAction',
-                '#formularioDeCrud\:arquivoProcessoTable',
+                r'#formularioDeCrud\:docTermoListAction',
+                r'#formularioDeCrud\:arquivoProcessoTable',
                 'table[id*="docTermoListAction"]',
                 'table[id*="arquivoProcessoTable"]',
-                'div#formularioDeCrud\:docTermoParticipacao table',
-                'div#formularioDeCrud\:documentos table',
+                r'div#formularioDeCrud\:docTermoParticipacao table',
+                r'div#formularioDeCrud\:documentos table',
                 'table[id*="formularioDeCrud"][id*="List"]',
                 'div.tabelas table'
             ],
@@ -390,54 +390,114 @@ def create_zip_archive(source_dir: Path, process_id: str, config: Dict[str, Any]
         return None
 
 
-def select_dropdown_option_by_label(page, dropdown_selector: str, label_text: str, config: Dict[str, Any], logger: logging.Logger) -> bool:
+def wait_for_dropdown_options(page, dropdown_selector: str, min_options: int, config: Dict[str, Any], logger: logging.Logger, timeout_ms: int = 15000) -> bool:
+    """
+    Waits for a dropdown to have at least min_options options loaded.
+
+    Args:
+        page: Playwright page object
+        dropdown_selector: CSS selector for the dropdown
+        min_options: Minimum number of options to wait for
+        config: Configuration dictionary
+        logger: Logger instance for logging messages
+        timeout_ms: Maximum time to wait in milliseconds
+
+    Returns:
+        Boolean indicating if the dropdown has enough options
+    """
+    logger.info(f"Waiting for dropdown '{dropdown_selector}' to have at least {min_options} options...")
+    start_time = page.evaluate("Date.now()")
+
+    while True:
+        dropdown = page.locator(dropdown_selector)
+        options = dropdown.locator('option')
+        count = options.count()
+
+        if count >= min_options:
+            logger.info(f"Dropdown now has {count} options (waited for >= {min_options})")
+            return True
+
+        # Check timeout
+        elapsed = page.evaluate("Date.now()") - start_time
+        if elapsed >= timeout_ms:
+            logger.warning(f"Timeout waiting for dropdown options. Current count: {count}, expected: >= {min_options}")
+            return False
+
+        # Short pause before checking again
+        page.wait_for_timeout(500)
+
+
+def select_dropdown_option_by_label(page, dropdown_selector: str, label_text: str, config: Dict[str, Any], logger: logging.Logger, wait_for_ajax: bool = False) -> bool:
     """
     Selects an option from a dropdown based on its visible text label.
-    
+
     Args:
         page: Playwright page object
         dropdown_selector: CSS selector for the dropdown
         label_text: Text label to select
         config: Configuration dictionary with timeouts
         logger: Logger instance for logging messages
-        
+        wait_for_ajax: If True, wait for network idle after selection (for dependent dropdowns)
+
     Returns:
         Boolean indicating success
     """
-    logging.info(f"Selecting dropdown option '{label_text}' from '{dropdown_selector}'")
+    logger.info(f"Selecting dropdown option '{label_text}' from '{dropdown_selector}'")
     try:
         dropdown = page.locator(dropdown_selector)
         expect(dropdown).to_be_enabled(timeout=config["timeouts"]["element_wait"])
-        # Use Playwright's built-in label matching
-        dropdown.select_option(label=re.compile(re.escape(label_text), re.IGNORECASE))
-        logging.info(f"Selected option containing text: {label_text}")
-        page.wait_for_timeout(config["timeouts"]["short_pause"]) # Wait for potential updates
-        return True
+
+        # First, try to find the option by iterating through options (most reliable)
+        # This handles case-insensitive matching and partial matches
+        options = dropdown.locator('option')
+        count = options.count()
+        logger.info(f"Dropdown has {count} options")
+
+        if count <= 1:
+            logger.warning(f"Dropdown '{dropdown_selector}' has only {count} option(s). Options may not be loaded yet.")
+            safe_screenshot(page, f"warning_dropdown_empty_{dropdown_selector.replace(':', '_')}", config, logger)
+            return False
+
+        # Search for matching option (case-insensitive)
+        label_upper = label_text.upper()
+        for i in range(count):
+            option = options.nth(i)
+            option_text = option.inner_text().strip()
+            if label_upper in option_text.upper():
+                option_value = option.get_attribute('value')
+                logger.info(f"Found matching option: text='{option_text}', value='{option_value}'")
+                dropdown.select_option(value=option_value)
+                logger.info(f"Selected option containing text: {label_text}")
+
+                # Wait for potential AJAX updates
+                if wait_for_ajax:
+                    logger.info("Waiting for AJAX updates after dropdown selection...")
+                    page.wait_for_timeout(2000)  # Initial wait for AJAX to start
+                    try:
+                        page.wait_for_load_state('networkidle', timeout=10000)
+                    except PlaywrightTimeoutError:
+                        logger.warning("Network did not become idle, continuing anyway")
+                else:
+                    page.wait_for_timeout(config["timeouts"]["short_pause"])
+                return True
+
+        logger.error(f"Could not find any option containing text: {label_text}")
+        # Log available options for debugging
+        logger.info("Available options in dropdown:")
+        for i in range(min(count, 10)):
+            opt_text = options.nth(i).inner_text().strip()
+            logger.info(f"  [{i}] {opt_text}")
+        if count > 10:
+            logger.info(f"  ... and {count - 10} more options")
+        safe_screenshot(page, f"error_dropdown_notfound_{label_text[:20]}", config, logger)
+        return False
+
     except PlaywrightTimeoutError:
-        logging.error(f"Timeout waiting for dropdown '{dropdown_selector}' to be enabled.")
+        logger.error(f"Timeout waiting for dropdown '{dropdown_selector}' to be enabled.")
         safe_screenshot(page, f"error_dropdown_timeout_{dropdown_selector.replace(':', '_')}", config, logger)
     except Exception as e:
-        # Fallback if direct label match fails (less reliable)
-        logging.warning(f"Direct label selection failed for '{label_text}': {e}. Trying manual iteration.")
-        try:
-            options = dropdown.locator('option')
-            count = options.count()
-            for i in range(count):
-                option = options.nth(i)
-                option_text = option.inner_text()
-                if label_text in option_text:
-                    option_value = option.get_attribute('value')
-                    logging.info(f"Found matching option manually: text='{option_text}', value='{option_value}'")
-                    dropdown.select_option(value=option_value)
-                    page.wait_for_timeout(config["timeouts"]["short_pause"])
-                    return True
-            logging.error(f"Could not find any option containing text: {label_text}")
-            safe_screenshot(page, f"error_dropdown_notfound_{label_text[:20]}", config, logger)
-            return False
-        except Exception as e_fallback:
-            logging.error(f"Error during manual dropdown option search for '{label_text}': {e_fallback}")
-            safe_screenshot(page, f"error_dropdown_fallback_{label_text[:20]}", config, logger)
-            return False
+        logger.error(f"Error selecting dropdown option '{label_text}': {e}")
+        safe_screenshot(page, f"error_dropdown_general_{label_text[:20]}", config, logger)
     return False
 
 
@@ -1670,31 +1730,85 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
     try:
         page.goto(config["target_url"], timeout=config["timeouts"]["navigation"])
         logger.info(f"Navigated to {config['target_url']}")
+        page.wait_for_load_state('networkidle', timeout=30000)
         safe_screenshot(page, f"{keyword}_0_initial_page", config, logger)
 
-        # Fill organization dropdown
-        select_dropdown_option_by_label(
-            page,
-            config["selectors"]["organization_dropdown"],
-            config["search_params"]["organization_label"],
-            config,
-            logger
-        )
-        logger.info(f"Selected organization: {config['search_params']['organization_label']}")
-        page.wait_for_timeout(config["timeouts"]["short_pause"])
-        safe_screenshot(page, f"{keyword}_1_organization_selected", config, logger)
+        # CASCADING DROPDOWNS: Must select Acquisition Nature FIRST to populate Organization dropdown
+        # Step 1: Select "Natureza da Aquisição" to trigger AJAX that populates the organization dropdown
+        org_label = config["search_params"]["organization_label"]
+        nature_label = config["search_params"].get("acquisition_nature_label", "EQUIPAMENTOS E MATERIAL PERMANENTE")
+        logger.info(f"Step 1: Selecting acquisition nature '{nature_label}' to populate organization dropdown")
 
-        # Fill acquisition nature dropdown
-        select_dropdown_option_by_label(
-            page,
-            config["selectors"]["acquisition_nature_dropdown"],
-            config["search_params"]["acquisition_nature_label"],
-            config,
-            logger
-        )
-        logger.info(f"Selected acquisition nature: {config['search_params']['acquisition_nature_label']}")
-        page.wait_for_timeout(config["timeouts"]["short_pause"])
-        safe_screenshot(page, f"{keyword}_2_acquisition_nature_selected", config, logger)
+        org_selected = False
+        try:
+            # Select acquisition nature dropdown first
+            nature_dropdown = page.locator("#formularioDeCrud\\:naturezaAquisicaoDecoration\\:naturezaAquisicao")
+            nature_dropdown.wait_for(timeout=10000)
+
+            # Find and select the acquisition nature option
+            nature_options = nature_dropdown.locator('option')
+            nature_count = nature_options.count()
+            logger.info(f"Acquisition nature dropdown has {nature_count} options")
+
+            for i in range(nature_count):
+                opt_text = nature_options.nth(i).inner_text().strip()
+                if nature_label.upper() in opt_text.upper():
+                    opt_value = nature_options.nth(i).get_attribute('value')
+                    logger.info(f"Found acquisition nature: '{opt_text}' with value '{opt_value}'")
+                    nature_dropdown.select_option(value=opt_value)
+                    logger.info(f"Selected acquisition nature: {opt_text}")
+                    break
+
+            # Wait for AJAX to populate the organization dropdown
+            logger.info("Waiting for AJAX to populate organization dropdown...")
+            page.wait_for_timeout(3000)  # Wait for AJAX
+            try:
+                page.wait_for_load_state('networkidle', timeout=10000)
+            except:
+                pass  # Continue even if networkidle times out
+
+            safe_screenshot(page, f"{keyword}_1a_nature_selected", config, logger)
+
+            # Step 2: Now try to select the organization
+            logger.info(f"Step 2: Attempting to select organization: {org_label}")
+            org_dropdown = page.locator("#formularioDeCrud\\:promotorCotacaoDecoration\\:promotorLicitacao")
+
+            # Check how many options are available now
+            org_options = org_dropdown.locator('option')
+            org_count = org_options.count()
+            logger.info(f"Organization dropdown now has {org_count} options after nature selection")
+
+            if org_count > 1:
+                # Log first few options for debugging
+                logger.info("Available organizations:")
+                for i in range(min(org_count, 10)):
+                    logger.info(f"  [{i}] {org_options.nth(i).inner_text().strip()}")
+
+                # Find CAGECE option
+                for i in range(org_count):
+                    opt_text = org_options.nth(i).inner_text().strip()
+                    if "CAGECE" in opt_text.upper() or "COMPANHIA DE AGUA E ESGOTO" in opt_text.upper():
+                        opt_value = org_options.nth(i).get_attribute('value')
+                        logger.info(f"Found CAGECE option: '{opt_text}' with value '{opt_value}'")
+                        org_dropdown.select_option(value=opt_value)
+                        org_selected = True
+                        logger.info(f"Successfully selected organization: {opt_text}")
+                        page.wait_for_timeout(1500)  # Wait for any AJAX updates
+                        break
+
+                if not org_selected:
+                    logger.warning(f"CAGECE not found in {org_count} organization options")
+            else:
+                logger.warning(f"Organization dropdown still only has {org_count} option(s) - AJAX may have failed")
+
+            safe_screenshot(page, f"{keyword}_1b_org_selected", config, logger)
+
+        except Exception as org_err:
+            logger.warning(f"Error during organization selection: {org_err}")
+            safe_screenshot(page, f"{keyword}_1_org_error", config, logger)
+
+        if not org_selected:
+            logger.warning("WARNING: Organization filter NOT applied - results may include other state entities!")
 
         # Fill object (keyword) - try primary first with fast timeout
         try:
@@ -1705,19 +1819,11 @@ def process_single_keyword(page, keyword: str, config: Dict[str, Any], logger: l
         logger.info(f"Filled object with keyword: {keyword}")
         safe_screenshot(page, f"{keyword}_3_object_filled", config, logger)
 
-        # Select Date (e.g., from Jan 1st of current year)
-        start_date_params = config["search_params"]["start_date"]
-        page.locator(config["selectors"]["start_date_button"]).click()
-        select_date_in_calendar(
-            page, 
-            start_date_params["day"], 
-            start_date_params["month"], 
-            start_date_params["year"],
-            config,
-            logger
-        )
-        logger.info(f"Selected start date: {start_date_params['day']}/{start_date_params['month']+1}/{start_date_params['year']}")
-        safe_screenshot(page, f"{keyword}_4_date_selected", config, logger)
+        # NOTE: Skipping date filter for now as it causes issues with the search
+        # The combination of acquisition nature + date filter often returns no results
+        # TODO: Investigate and fix the calendar date selection if date filtering is needed
+        logger.info("Skipping date filter (known issue with calendar selection)")
+        safe_screenshot(page, f"{keyword}_4_date_skipped", config, logger)
         page.wait_for_timeout(config["timeouts"]["short_pause"])
 
         # Click search button

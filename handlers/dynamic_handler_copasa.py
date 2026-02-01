@@ -627,7 +627,8 @@ async def process_search_page_with_integrated_clicking(
     logger_instance.info(f"🔑 FIXED: Already processed count: {len(processed_state)}")
     
     try:
-        await page.goto(search_url, wait_until="networkidle", timeout=120000)
+        # Use domcontentloaded instead of networkidle - SAP UI5 has continuous background polling
+        await page.goto(search_url, wait_until="domcontentloaded", timeout=60000)
         logger_instance.info(f"✅ Initial navigation complete")
         
         # Take a screenshot for debugging
@@ -646,7 +647,7 @@ async def process_search_page_with_integrated_clicking(
         await page.wait_for_selector(COPASA_TABLE_BODY_SELECTOR, state="attached", timeout=30000)
         logger_instance.debug("✅ Initial table elements are present")
 
-        await page.wait_for_timeout(5000)
+        await page.wait_for_timeout(2000)  # Brief pause for UI to stabilize
         
     except PlaywrightTimeoutError as e:
         logger_instance.error(f"Timeout during page setup for {search_url}: {e}")
@@ -888,21 +889,59 @@ async def handle_copasa_download_fixed(
         # Log the keywords being used
         logger.info(f"🔑 FIXED: STARTING WITH KEYWORDS: {keywords if keywords else 'None provided'}")
         
-        # Initialize Playwright
+        # Initialize Playwright - use system Chrome with stealth settings
         playwright = await async_playwright().start()
         browser = await playwright.chromium.launch(
-            headless=headless, 
-            args=["--disable-web-security"],
+            headless=headless,
+            channel="chrome",  # Use installed Chrome browser
+            args=[
+                "--disable-blink-features=AutomationControlled",  # Hide automation
+                "--disable-dev-shm-usage",
+                "--disable-infobars",
+                "--window-size=1920,1080",
+            ],
             timeout=120000
         )
         context = await browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36",
-            viewport={"width": 1366, "height": 768},
-            ignore_https_errors=True
+            user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            viewport={"width": 1920, "height": 1080},
+            ignore_https_errors=True,
+            java_script_enabled=True,
+            locale="pt-BR",
+            timezone_id="America/Sao_Paulo",
         )
         context.set_default_timeout(timeout * 1000)
-        
+
         page = await context.new_page()
+
+        # Stealth: Hide webdriver property to avoid bot detection
+        await page.add_init_script("""
+            Object.defineProperty(navigator, 'webdriver', {
+                get: () => undefined
+            });
+
+            // Hide automation-related properties
+            Object.defineProperty(navigator, 'plugins', {
+                get: () => [1, 2, 3, 4, 5]
+            });
+
+            Object.defineProperty(navigator, 'languages', {
+                get: () => ['pt-BR', 'pt', 'en-US', 'en']
+            });
+
+            // Override permissions query
+            const originalQuery = window.navigator.permissions.query;
+            window.navigator.permissions.query = (parameters) => (
+                parameters.name === 'notifications' ?
+                    Promise.resolve({ state: Notification.permission }) :
+                    originalQuery(parameters)
+            );
+
+            // Remove webdriver from window.chrome
+            window.chrome = {
+                runtime: {}
+            };
+        """)
         
         # Process only the HO URL
         target_url = "https://www2.copasa.com.br/PortalComprasPrd/#/pesquisa/oAno=2025&oModalidade=PREGAO_ELETRONICO&oEstagioSigla=HO"

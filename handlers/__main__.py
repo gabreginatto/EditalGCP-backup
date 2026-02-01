@@ -76,6 +76,17 @@ def main():
         if processed_tenders is None:
             logging.warning(f"Handler for {args.company_id} returned None instead of a list. Treating as empty list.")
             processed_tenders = []
+        elif isinstance(processed_tenders, dict):
+            # Handler returned a response dict (from build_handler_response)
+            # Extract the tenders list from it
+            if 'new_tenders_processed' in processed_tenders:
+                logging.info(f"Handler for {args.company_id} returned response dict. Extracting tenders list.")
+                processed_tenders = processed_tenders.get('new_tenders_processed', [])
+            elif 'tenders' in processed_tenders:
+                processed_tenders = processed_tenders.get('tenders', [])
+            else:
+                logging.warning(f"Handler for {args.company_id} returned dict without tenders list. Treating as empty.")
+                processed_tenders = []
         elif not isinstance(processed_tenders, list):
             logging.warning(f"Handler for {args.company_id} returned {type(processed_tenders).__name__} instead of list. Converting.")
             processed_tenders = list(processed_tenders) if hasattr(processed_tenders, '__iter__') else []

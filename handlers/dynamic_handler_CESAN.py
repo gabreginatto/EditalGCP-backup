@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 from urllib.parse import urljoin
 import re
+from datetime import datetime
 
 # Import shared handler utilities
 from handlers.handler_utils import (
@@ -44,7 +45,7 @@ except ImportError:
 # --- Constants and Configuration ---
 HANDLER_NAME = "CESAN"
 SEARCH_URL = "https://compras.cesan.com.br/consultarLicitacao.php"
-TARGET_YEAR = "2025"  # Year filter for procurement processes
+TARGET_YEAR = str(datetime.now().year)  # Dynamic year filter for procurement processes
 
 # Global logger - will be set up in run_handler
 logger: Optional[logging.Logger] = None
@@ -91,14 +92,14 @@ async def _run_handler_async(
 
                 # Navigate to search page
                 handler_logger.info(f"Navigating to: {SEARCH_URL}")
-                await page.goto(SEARCH_URL, wait_until='networkidle')
-                await page.wait_for_timeout(2000)  # Allow dynamic content
+                await page.goto(SEARCH_URL, wait_until='domcontentloaded', timeout=60000)
+                await page.wait_for_timeout(3000)  # Allow dynamic content and Cloudflare
 
                 # Wait for main table to load
                 results_table_body_selector = 'fieldset.formulario div.content3 table.rTableLicitacao tbody'
                 try:
-                    await page.locator(results_table_body_selector).first.wait_for(state='attached', timeout=15000)
-                    await page.wait_for_load_state('networkidle', timeout=15000)
+                    await page.locator(results_table_body_selector).first.wait_for(state='attached', timeout=30000)
+                    await page.wait_for_load_state('load', timeout=30000)
                     await page.wait_for_timeout(3000)  # Extra buffer
                 except Exception as wait_error:
                     handler_logger.warning(f"Warning during initial wait for table: {wait_error}")
@@ -119,8 +120,15 @@ async def _run_handler_async(
                                 # Get all text content from the row
                                 row_text_content = (await row_handle.text_content() or '').lower()
 
-                                # Get date from the row
-                                date_element = await row_handle.query_selector('label.custom-label strong')
+                                # Get date from the row - try multiple selectors for robustness
+                                date_element = await row_handle.query_selector('td > strong')
+                                if not date_element:
+                                    date_element = await row_handle.query_selector('label.custom-label strong')
+                                if not date_element:
+                                    # Fallback: get last strong element which usually contains the date
+                                    strong_elements = await row_handle.query_selector_all('strong')
+                                    if strong_elements and len(strong_elements) > 1:
+                                        date_element = strong_elements[-1]  # Last strong is usually the date
                                 date_text = (await date_element.text_content() or '').strip() if date_element else ""
 
                                 # Check for keywords AND year
@@ -204,7 +212,7 @@ async def _run_handler_async(
                     try:
                         # Navigate to detail page
                         handler_logger.info(f"Navigating to: {url}")
-                        await page.goto(url, wait_until='networkidle')
+                        await page.goto(url, wait_until='domcontentloaded', timeout=60000)
                         await page.wait_for_timeout(3000)  # Allow page to settle
 
                         # Take screenshot for debugging if needed
@@ -349,13 +357,13 @@ async def _run_handler_async(
                             handler_logger.info("Returning to search page...")
                             voltar_button_selector = "button.btn.blue:has-text('Voltar')"
                             await page.locator(voltar_button_selector).click(timeout=10000)
-                            await page.wait_for_load_state('networkidle', timeout=20000)
+                            await page.wait_for_load_state('load', timeout=30000)
                             await page.wait_for_timeout(2000)
                         except Exception as back_error:
                             handler_logger.error(f"Error returning to search page: {back_error}")
                             # Try directly navigating back to search as fallback
                             try:
-                                await page.goto(SEARCH_URL, wait_until='networkidle')
+                                await page.goto(SEARCH_URL, wait_until='domcontentloaded', timeout=60000)
                             except Exception as nav_error:
                                 handler_logger.error(f"Failed to navigate back to search: {nav_error}")
 

@@ -24,6 +24,7 @@ import traceback
 import asyncio
 import shutil
 import requests
+import unicodedata
 from urllib.parse import unquote, urljoin
 from datetime import datetime
 from typing import Set, Dict, Optional, Tuple, List, Any
@@ -34,6 +35,7 @@ from handlers.handler_utils import (
     setup_output_directories,
     StateManager,
     clean_filename,
+    sanitize_processo_id,
     create_zip_archive,
     build_handler_response,
 )
@@ -62,8 +64,85 @@ except ImportError:
 HANDLER_NAME = "SANEPAR"
 BASE_URL = "https://licitacoes.sanepar.com.br/"
 
+# Keyword expansion mapping for SANEPAR
+# Maps standard keywords to their abbreviations/variations used on the SANEPAR site
+KEYWORD_EXPANSIONS = {
+    "aquisição": ["aquis", "aquisicao", "aquisição"],
+    "contratação": ["contrat", "contratacao", "contratação"],
+    "serviço": ["serv", "servico", "serviço"],
+    "fornecimento": ["fornec", "fornecimento"],
+    "registro": ["reg", "registro"],
+    "contrato": ["contrat", "contrato"],
+    "material": ["mat", "material"],
+    "equipamento": ["equip", "equipamento"],
+    "manutenção": ["manut", "manutencao", "manutenção"],
+    "transporte": ["transp", "transporte"],
+    "instalação": ["instal", "instalacao", "instalação"],
+}
+
 # Global logger - will be set up in run_handler
 logger: Optional[logging.Logger] = None
+
+
+def normalize_text(text: str) -> str:
+    """Remove accents and convert to lowercase for flexible matching."""
+    # Normalize unicode characters and remove accents
+    normalized = unicodedata.normalize('NFD', text)
+    without_accents = ''.join(c for c in normalized if unicodedata.category(c) != 'Mn')
+    return without_accents.lower()
+
+
+def expand_keywords(keywords: List[str]) -> List[str]:
+    """
+    Expand keywords to include their abbreviations and variations.
+    Also adds normalized (no accent) versions of each keyword.
+    """
+    expanded = set()
+    for keyword in keywords:
+        keyword_lower = keyword.lower()
+        keyword_normalized = normalize_text(keyword)
+
+        # Add the original keyword and its normalized version
+        expanded.add(keyword_lower)
+        expanded.add(keyword_normalized)
+
+        # Check if this keyword has known expansions
+        for base_keyword, variations in KEYWORD_EXPANSIONS.items():
+            if keyword_normalized == normalize_text(base_keyword) or keyword_lower == base_keyword.lower():
+                # Add all variations for this keyword
+                for var in variations:
+                    expanded.add(var.lower())
+                    expanded.add(normalize_text(var))
+
+        # Also check if the keyword itself is a variation of a base keyword
+        for base_keyword, variations in KEYWORD_EXPANSIONS.items():
+            normalized_variations = [normalize_text(v) for v in variations]
+            if keyword_normalized in normalized_variations:
+                # Add all variations including the base
+                expanded.add(normalize_text(base_keyword))
+                for var in variations:
+                    expanded.add(var.lower())
+                    expanded.add(normalize_text(var))
+
+    return list(expanded)
+
+
+def matches_keywords(text: str, keywords: List[str]) -> bool:
+    """
+    Check if text matches any of the keywords.
+    Uses expanded keywords that include abbreviations and handles accents.
+    """
+    if not keywords:
+        return True  # No keywords means match everything
+
+    # Normalize the text being searched
+    text_normalized = normalize_text(text)
+
+    # Expand keywords to include abbreviations
+    expanded_keywords = expand_keywords(keywords)
+
+    # Check if any expanded keyword is found in the normalized text
+    return any(kw in text_normalized for kw in expanded_keywords)
 
 async def generate_lot_pdf(page: Page, context: BrowserContext, pdf_path: str, 
                           logger: logging.Logger, keywords: Optional[List[str]] = None) -> bool:
@@ -225,103 +304,90 @@ async def process_detail_page(page: Page, context: BrowserContext, tender_data_f
         await page.wait_for_load_state("networkidle", timeout=60000)
         await page.screenshot(path=os.path.join(output_dirs['screenshots'], f"detail_{processo_num_clean}_1_initial.png"))
 
-        # --- Step 1: Download Attachments ---
+        # --- Step 1: Download Attachments using Playwright browser clicks ---
+        # The SANEPAR portal requires multi-step interaction:
+        # 1. Click radio button to select document
+        # 2. Click download link -> navigates to registration page
+        # 3. Click "Baixar (Sem Cadastro)" to download without registration
         logger.info("Extracting attachment information...")
-        cookies_list = await context.cookies()
-        referer_url = page.url
-        action_url = page.url # Form posts back to itself
+        detail_page_url = page.url  # Save to return after each download
 
-        # Extract ASP.NET state fields carefully
-        try:
-            viewstate = await page.locator('#__VIEWSTATE').input_value(timeout=10000)
-            viewstategenerator = await page.locator('#__VIEWSTATEGENERATOR').input_value(timeout=5000)
-            eventvalidation = await page.locator('#__EVENTVALIDATION').input_value(timeout=5000)
-        except Exception as state_err:
-            logger.error(f"Could not extract ASP.NET state for {processo_num_clean}: {state_err}")
-            processed_tender_data['error_message_detail'] = f"Could not extract ASP.NET state: {state_err}"
-            return processed_tender_data
-
-        # Extract document IDs and labels
+        # Get document info using JavaScript (more reliable than locator.all)
         documents_info = await page.evaluate("""() => {
             return Array.from(document.querySelectorAll('#wrdb_anexos input[type="radio"]')).map(radio => ({
-                id: radio.value,
-                label: radio.nextElementSibling ? radio.nextElementSibling.textContent.trim() : radio.id
+                id: radio.id,
+                value: radio.value,
+                label: radio.nextSibling ? radio.nextSibling.textContent.trim() : radio.id
             }));
         }""")
+
         if not documents_info:
-            logger.warning(f"No attachments found for {processo_num_clean} or data extraction failed.")
             logger.warning(f"No attachment radio buttons found for process {processo_num_clean}.")
         else:
             logger.info(f"Found {len(documents_info)} attachments to download for process {processo_num_clean}.")
 
-            # Initialize requests Session
-            session = requests.Session()
-            requests_cookies = {c['name']: c['value'] for c in cookies_list}
-            session.cookies.update(requests_cookies)
-            session.headers.update({
-                'User-Agent': await page.evaluate("() => navigator.userAgent"), # Use browser's UA
-                'Referer': referer_url
-            })
-
-            # Download each document
-            for doc_info in documents_info:
+            for i, doc_info in enumerate(documents_info):
+                doc_label = doc_info['label']
                 doc_id = doc_info['id']
-                base_filename = clean_filename(doc_info['label'])
 
-                form_data = {
-                    '__EVENTTARGET': 'lbdownload',
-                    '__EVENTARGUMENT': '',
-                    '__VIEWSTATE': viewstate,
-                    '__VIEWSTATEGENERATOR': viewstategenerator,
-                    '__EVENTVALIDATION': eventvalidation,
-                    'wrdb_anexos': doc_id,
-                }
-
-                logger.info(f"Requesting document: ID={doc_id}, Label={doc_info['label']}")
                 try:
-                    response = session.post(
-                        action_url,
-                        data=form_data,
-                        stream=True,
-                        timeout=60,
-                        verify=False # Added for potential SSL issues
-                    )
-                    response.raise_for_status()
+                    logger.info(f"Downloading document {i+1}/{len(documents_info)}: {doc_label}")
 
-                    final_filename = base_filename
-                    content_disp = response.headers.get('Content-Disposition')
-                    if content_disp:
-                        fname_match = re.search(r'filename="?([^"]+)"?', content_disp)
-                        if fname_match:
-                            final_filename = clean_filename(unquote(fname_match.group(1)))
-                            logger.info(f"Using filename from Content-Disposition: {final_filename}")
+                    # Step 1: Click the radio button by ID
+                    radio = page.locator(f'#{doc_id}')
+                    await radio.click()
+                    await asyncio.sleep(0.3)
 
-                    if '.' not in final_filename:
-                        content_type = response.headers.get('Content-Type', '').lower()
-                        ext = '.pdf' if 'pdf' in content_type else \
-                              '.zip' if 'zip' in content_type else \
-                              '.doc' if 'doc' in content_type else \
-                              '.docx' if 'officedocument' in content_type else \
-                              '.dat' # Default
-                        final_filename += ext
-                        logger.info(f"Guessed extension '{ext}' based on Content-Type or default.")
+                    # Step 2: Click the download link
+                    download_link = page.locator('a:has-text("Click Aqui Para Efetuar o Download")')
+                    if await download_link.count() > 0:
+                        await download_link.click()
+                        await page.wait_for_load_state("domcontentloaded", timeout=30000)
+                        await asyncio.sleep(0.5)
 
-                    target_path = os.path.join(temp_process_dir, final_filename)
-                    with open(target_path, 'wb') as f:
-                        for chunk in response.iter_content(chunk_size=8192): f.write(chunk)
+                        # Step 3: We're now on the registration page - click "Baixar (Sem Cadastro)"
+                        baixar_btn = page.locator('input[value="Baixar (Sem Cadastro)"]')
+                        if await baixar_btn.count() > 0:
+                            try:
+                                # Set up download handler with longer timeout
+                                async with page.expect_download(timeout=120000) as download_info:
+                                    await baixar_btn.click()
 
-                    if os.path.exists(target_path) and os.path.getsize(target_path) > 0:
-                        logger.info(f"Successfully saved: {target_path}")
-                        processed_tender_data['downloaded_files_paths'].append(target_path)
+                                download = await download_info.value
+                                suggested_filename = download.suggested_filename or f"{doc_label}.pdf"
+                                final_filename = clean_filename(suggested_filename)
+                                target_path = os.path.join(temp_process_dir, final_filename)
+
+                                await download.save_as(target_path)
+
+                                if os.path.exists(target_path) and os.path.getsize(target_path) > 0:
+                                    logger.info(f"Successfully downloaded: {final_filename} ({os.path.getsize(target_path)} bytes)")
+                                    processed_tender_data['downloaded_files_paths'].append(target_path)
+                                else:
+                                    logger.warning(f"Downloaded file is empty or missing: {target_path}")
+                                    if os.path.exists(target_path):
+                                        os.remove(target_path)
+                            except Exception as dl_err:
+                                logger.error(f"Download error for {doc_label}: {dl_err}")
+                        else:
+                            logger.warning(f"Could not find 'Baixar (Sem Cadastro)' button for {doc_label}")
+
+                        # Navigate back to detail page for next document
+                        await page.goto(detail_page_url, wait_until="domcontentloaded", timeout=30000)
+                        await asyncio.sleep(0.5)
                     else:
-                        logger.warning(f"Downloaded file is empty or missing: {target_path}")
-                        if os.path.exists(target_path): os.remove(target_path)
-                except requests.exceptions.RequestException as e:
-                    logger.error(f"Failed to download document ID {doc_id}: {e}")
-                except Exception as e:
-                    logger.error(f"Unexpected error downloading document ID {doc_id}: {e}", exc_info=True)
+                        logger.warning(f"Could not find download link for {doc_label}")
 
-                await asyncio.sleep(0.2) # Small delay
+                except Exception as e:
+                    logger.error(f"Error downloading document {i+1} ({doc_label}): {e}")
+                    # Try to recover by going back to detail page
+                    try:
+                        await page.goto(detail_page_url, wait_until="domcontentloaded", timeout=30000)
+                    except Exception as nav_err:
+                        logger.error(f"Failed to navigate back: {nav_err}")
+                        break  # Exit loop if we can't recover
+
+                await asyncio.sleep(0.3)  # Small delay between downloads
 
         # --- Step 2: Generate Lot PDF ---
         lot_pdf_filename = f"Lotes_{processo_num_clean}.pdf"
@@ -444,20 +510,17 @@ async def process_search_page(page: Page, context: BrowserContext, search_url: s
                     continue
                 processo_num_id = match.group(1)
 
-                # Keyword Filtering
-                # objeto_text was extracted from cells[1] earlier
-                should_process_item = True
-                if keywords: # Only filter if keywords are provided
-                    objeto_text_lower = objeto_text.lower()
-                    if not any(keyword.lower() in objeto_text_lower for keyword in keywords):
-                        logger.debug(f"Row {i} | Processo ID {processo_num_id} | Objeto '{objeto_text[:70]}...' does not match keywords. Skipping.")
-                        should_process_item = False
+                # Keyword Filtering using the enhanced matches_keywords function
+                # This handles abbreviations (AQUIS, SERV, etc.) and accented characters
+                should_process_item = matches_keywords(objeto_text, keywords)
+                if not should_process_item:
+                    logger.debug(f"Row {i} | Processo ID {processo_num_id} | Objeto '{objeto_text[:70]}...' does not match keywords. Skipping.")
                 
                 # Only proceed if the item should be processed (passed keyword filter or no keywords provided)
                 if should_process_item:
                     # Process the item that passed the keyword filter (or if no keywords were provided)
                     processo_num_text = await processo_link_locator.text_content() or f"UnknownProcess_{processo_num_id}"
-                    processo_num_clean = clean_filename(processo_num_text.strip())
+                    processo_num_clean = sanitize_processo_id(processo_num_text.strip())
                     
                     # Use the already extracted objeto_text for cleaning, ensure it's the full description
                     objeto_clean = clean_filename(objeto_text.strip(), max_length=150) # Increased max_length for more context
@@ -592,6 +655,7 @@ async def _run_handler_async(company_id: str, output_dir: str, keywords: List[st
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
             viewport={"width": 1366, "height": 768},
             ignore_https_errors=True,
+            accept_downloads=True,
         )
         # Set longer default timeouts
         context.set_default_timeout(60000) # 60 seconds for actions

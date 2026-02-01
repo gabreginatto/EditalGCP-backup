@@ -108,3 +108,87 @@ When creating new handlers, ensure:
 3. Save files to provided `output_dir` with proper subdirectory structure
 4. Use consistent logging format with timestamps
 5. Handle errors gracefully and return appropriate status
+
+---
+
+## Healer Agent Workflow (Autonomous Debugging)
+
+This project includes an autonomous debugging system for fixing handler failures without manual intervention.
+
+### Slash Commands
+
+| Command | Purpose |
+|---------|---------|
+| `/healer` | Full autonomous debugging agent - runs, diagnoses, fixes, and verifies handlers |
+| `/fix-handler {COMPANY}` | Fix a specific company's handler |
+| `/fix-all-handlers` | Batch fix all handlers sequentially |
+
+### How It Works
+
+1. **Run Handler**: Execute the handler and observe failures
+2. **Diagnose**: Use Playwright MCP tools (`browser_snapshot`, `browser_navigate`) to inspect live page
+3. **Fix**: Update Python code (selectors, timing, navigation logic)
+4. **Verify**: Re-run until successful
+5. **Commit**: Save the fix with descriptive message
+
+### Debugging Infrastructure
+
+```
+debugging/
+├── __init__.py
+├── trace_config.py      # Playwright tracing configuration
+├── traced_runner.py     # Run handlers with full tracing
+└── portal_patterns.md   # Domain knowledge for each portal
+```
+
+### Using MCP Tools for Debugging
+
+```bash
+# Navigate to portal
+browser_navigate url="https://portal.example.com"
+
+# Get page structure (best for debugging)
+browser_snapshot
+
+# Check JavaScript errors
+browser_console_messages
+
+# Take screenshot
+browser_take_screenshot
+```
+
+### Portal-Specific Knowledge
+
+See `debugging/portal_patterns.md` for:
+- COPASA: SAP UI5 patterns, virtualized tables
+- CESAN: iframe handling
+- SANEAGO: Calendar picker, modals
+- And more...
+
+### Example Workflow
+
+```bash
+# Fix COPASA handler
+User: /fix-handler COPASA
+
+# Claude will:
+# 1. Run: python handlers/dynamic_handler_copasa.py --output-dir ./test --keywords "teste"
+# 2. Observe failure
+# 3. Use browser_snapshot to inspect page
+# 4. Fix selector in Python code
+# 5. Re-run and verify
+# 6. Commit fix
+```
+
+### Traced Debugging
+
+For detailed traces:
+```bash
+python -m debugging.traced_runner --company-id COPASA --output-dir ./traces --keywords "teste"
+```
+
+This captures:
+- Screenshots at each step
+- DOM snapshots
+- Console messages
+- Network requests

@@ -34,6 +34,25 @@ from analyzers.edital_analyzer import (
     analyze_zip as _analyze_zip_async,
 )
 
+# Import enhancement components
+try:
+    from analyzers.enhancements import (
+        AnalyzerEnhancements,
+        ExtractionConfidence,
+        ExtractedTable,
+        ValidatedFinancialData,
+        OCRExtractor,
+        AnalysisCache,
+        TenderDatabase,
+        TableExtractor,
+        FinancialValidator,
+        ConfidenceScorer,
+        SemanticMerger,
+    )
+    HAS_ENHANCEMENTS = True
+except ImportError:
+    HAS_ENHANCEMENTS = False
+
 logger = logging.getLogger(__name__)
 
 
@@ -94,10 +113,29 @@ def analyze_zip_sync(zip_path: str, company_id: Optional[str] = None) -> str:
 
 # Export all public symbols
 __all__ = [
+    # Core analyzer
     'EditalAnalyzer',
     'ProcessoReport',
     'ProcessoLote',
     'ProcessoItem',
     'analyze_zip',
     'analyze_zip_sync',
+    # Enhancements (conditionally available)
+    'HAS_ENHANCEMENTS',
 ]
+
+# Add enhancement exports if available
+if HAS_ENHANCEMENTS:
+    __all__.extend([
+        'AnalyzerEnhancements',
+        'ExtractionConfidence',
+        'ExtractedTable',
+        'ValidatedFinancialData',
+        'OCRExtractor',
+        'AnalysisCache',
+        'TenderDatabase',
+        'TableExtractor',
+        'FinancialValidator',
+        'ConfidenceScorer',
+        'SemanticMerger',
+    ])

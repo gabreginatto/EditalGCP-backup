@@ -28,6 +28,25 @@ import time
 import json
 from dataclasses import dataclass, asdict
 
+# Import enhancements module
+try:
+    from .enhancements import (
+        AnalyzerEnhancements,
+        ExtractionConfidence,
+        ExtractedTable,
+        ValidatedFinancialData,
+        OCRExtractor,
+        AnalysisCache,
+        TenderDatabase,
+        TableExtractor,
+        FinancialValidator,
+        ConfidenceScorer,
+        SemanticMerger
+    )
+    HAS_ENHANCEMENTS = True
+except ImportError:
+    HAS_ENHANCEMENTS = False
+
 # For document text extraction
 import pdfplumber
 try:
@@ -127,17 +146,25 @@ class EditalAnalyzer:
     Class to analyze procurement documents (editals) using Vertex AI and Gemini models.
     """
     
-    def __init__(self, project_id: str, location: str = "us-central1", 
+    def __init__(self, project_id: str, location: str = "us-central1",
                  model_id: str = "gemini-2.0-flash-001",
-                 output_dir: str = "analysis_results"):
+                 output_dir: str = "analysis_results",
+                 enable_cache: bool = True,
+                 enable_database: bool = True,
+                 enable_ocr: bool = True,
+                 enable_table_extraction: bool = True):
         """
         Initialize the EditalAnalyzer with Google Cloud project settings.
-        
+
         Args:
             project_id: Google Cloud Project ID
             location: Vertex AI location (default: us-central1)
             model_id: Gemini model ID (default: gemini-2.0-flash-001)
             output_dir: Directory to save analysis results (default: analysis_results)
+            enable_cache: Enable result caching to avoid duplicate API calls
+            enable_database: Enable SQLite database for structured data persistence
+            enable_ocr: Enable OCR fallback for scanned PDFs
+            enable_table_extraction: Enable table pre-extraction
         """
         self.project_id = project_id
         self.location = location
@@ -145,7 +172,28 @@ class EditalAnalyzer:
         self.output_dir = output_dir
         self.initialized = False
         self.model = None
-        
+
+        # Enhancement flags
+        self.enable_cache = enable_cache
+        self.enable_database = enable_database
+        self.enable_ocr = enable_ocr
+        self.enable_table_extraction = enable_table_extraction
+
+        # Initialize enhancements
+        self.enhancements = None
+        if HAS_ENHANCEMENTS:
+            cache_dir = os.path.join(output_dir, ".cache")
+            db_path = os.path.join(output_dir, "tender_data.db")
+            self.enhancements = AnalyzerEnhancements(
+                cache_dir=cache_dir,
+                db_path=db_path,
+                enable_cache=enable_cache,
+                enable_db=enable_database
+            )
+            logger.info("Analyzer enhancements enabled")
+        else:
+            logger.warning("Enhancements module not available, running in basic mode")
+
         # Create output directory
         os.makedirs(output_dir, exist_ok=True)
         logger.info(f"Output directory set to: {output_dir}")
@@ -190,35 +238,44 @@ class EditalAnalyzer:
             logger.error(traceback.format_exc())
             return False
     
-    async def analyze_file(self, file_path: str) -> Dict[str, Any]:
+    async def analyze_file(self, file_path: str, skip_cache: bool = False) -> Dict[str, Any]:
         """
         Analyze a procurement document file. Handles PDFs directly or extracts PDFs from archives.
-        
+
         Args:
             file_path: Path to the file (PDF, ZIP, or RAR)
-            
+            skip_cache: If True, bypass cache and force re-analysis
+
         Returns:
             Dict containing analysis results and metadata
         """
+        # Check cache first (unless skipped)
+        if not skip_cache and self.enhancements and self.enable_cache:
+            cached_result = self.enhancements.get_cached_result(file_path)
+            if cached_result:
+                logger.info(f"Returning cached result for {file_path}")
+                cached_result['from_cache'] = True
+                return cached_result
+
         if not self.initialized and not await self.initialize():
             return {
                 "success": False,
                 "original_file": file_path,
                 "error": "Analyzer not initialized. Check Vertex AI credentials."
             }
-            
+
         file_extension = os.path.splitext(file_path)[1].lower()
-        
+
         try:
             # Handle different file types
             if file_extension == '.pdf':
                 # Direct PDF analysis
-                return await self._analyze_pdf(file_path)
-                
+                result = await self._analyze_pdf(file_path)
+
             elif file_extension in ('.zip', '.rar'):
                 # Archive file handling
-                return await self._analyze_archive(file_path, file_extension)
-                
+                result = await self._analyze_archive(file_path, file_extension)
+
             else:
                 logger.warning(f"Unsupported file type: {file_extension}")
                 return {
@@ -226,6 +283,12 @@ class EditalAnalyzer:
                     "original_file": file_path,
                     "error": f"Unsupported file type: {file_extension}"
                 }
+
+            # Cache successful results
+            if result.get('success') and self.enhancements and self.enable_cache:
+                self.enhancements.cache_result(file_path, result)
+
+            return result
                 
         except Exception as e:
             logger.error(f"Error analyzing file {file_path}: {e}")
@@ -239,18 +302,32 @@ class EditalAnalyzer:
     async def _analyze_pdf(self, pdf_path: str) -> Dict[str, Any]:
         """
         Extract text from a PDF and analyze it with Gemini.
-        
+
         Args:
             pdf_path: Path to the PDF file
-            
+
         Returns:
             Dict containing analysis results and metadata
         """
         logger.info(f"Analyzing PDF: {pdf_path}")
-        
+
         # Extract text from PDF
         text = await self._extract_text(pdf_path)
-        
+
+        # Count pages for OCR decision
+        page_count = 1
+        try:
+            with pdfplumber.open(pdf_path) as pdf:
+                page_count = len(pdf.pages)
+        except Exception:
+            pass
+
+        # Try OCR if text extraction was insufficient
+        if self.enhancements and self.enable_ocr:
+            text = self.enhancements.extract_text_with_ocr_fallback(
+                pdf_path, text, page_count
+            )
+
         if not text:
             logger.warning(f"No text extracted from {pdf_path}")
             return {
@@ -258,19 +335,46 @@ class EditalAnalyzer:
                 "original_file": pdf_path,
                 "error": "No text could be extracted from PDF"
             }
-            
+
+        # Pre-extract tables if enabled
+        tables_text = ""
+        extracted_tables = []
+        if self.enhancements and self.enable_table_extraction:
+            try:
+                extracted_tables, tables_text = self.enhancements.extract_tables(pdf_path)
+                if tables_text:
+                    logger.info(f"Pre-extracted {len(extracted_tables)} tables")
+            except Exception as e:
+                logger.warning(f"Table extraction failed: {e}")
+
+        # Combine text with extracted tables
+        combined_text = text
+        if tables_text:
+            combined_text = text + tables_text
+
         # Analyze the text with Gemini
-        analysis = await self._analyze_with_gemini(text)
-        
+        analysis = await self._analyze_with_gemini(combined_text)
+
         # Save analysis results
         pdf_name = os.path.basename(pdf_path)
         analysis_path = await self._save_analysis(analysis, pdf_name)
-        
-        # Also save JSON data if available
+
+        # Process JSON data with enhancements
         json_path = None
+        confidence = None
         if hasattr(self, '_last_parsed_json') and self._last_parsed_json:
+            # Validate and enhance data
+            if self.enhancements:
+                self._last_parsed_json, confidence = self.enhancements.validate_and_enhance(
+                    self._last_parsed_json, text
+                )
+
+                # Store in database
+                if self.enable_database:
+                    self.enhancements.store_in_database(self._last_parsed_json, confidence)
+
             json_path = await self._save_json_data(self._last_parsed_json, pdf_name)
-        
+
         result = {
             "success": True,
             "original_file": pdf_path,
@@ -278,10 +382,16 @@ class EditalAnalyzer:
             "analysis_text": analysis,
             "timestamp": datetime.now().isoformat()
         }
-        
+
         if json_path:
             result["json_file"] = json_path
-            
+
+        if confidence:
+            result["extraction_confidence"] = confidence.to_dict()
+
+        if extracted_tables:
+            result["tables_extracted"] = len(extracted_tables)
+
         return result
     
     async def _analyze_archive(self, archive_path: str, extension: str) -> Dict[str, Any]:
@@ -580,47 +690,64 @@ class EditalAnalyzer:
         """Merge multiple JSON data objects, preserving detailed specifications"""
         if not json_data_list:
             return {}
-        
-        # Start with the first data object
+
+        # Use semantic merger from enhancements if available
+        if self.enhancements:
+            return self.enhancements.merge_json_data(json_data_list)
+
+        # Fallback to basic merging
         merged = json_data_list[0].copy() if json_data_list else {}
-        
+
         # Merge specifications and items from all documents
         merged_specifications = {}
-        merged_items = {}
-        
+        merged_lotes = {}  # lote_number -> lote data
+
         for json_data in json_data_list:
             # Merge technical specifications
             if json_data.get('technical_specifications'):
                 merged_specifications.update(json_data['technical_specifications'])
-            
-            # Merge items from lotes, preserving detailed specifications
+
+            # Merge items from lotes, preserving lote structure
             if json_data.get('lotes'):
                 for lote in json_data['lotes']:
+                    lote_num = str(lote.get('lote_number', '1')).strip()
+
+                    if lote_num not in merged_lotes:
+                        merged_lotes[lote_num] = {
+                            'lote_number': lote_num,
+                            'description': lote.get('description', ''),
+                            'total_value': lote.get('total_value'),
+                            'items': {}
+                        }
+
                     if lote.get('items'):
                         for item in lote['items']:
-                            item_num = item.get('item_number')
+                            item_num = str(item.get('item_number', '')).strip()
                             if item_num:
-                                # Keep the item with the most detailed specification
-                                existing_item = merged_items.get(item_num)
+                                existing_item = merged_lotes[lote_num]['items'].get(item_num)
                                 item_spec = item.get('specifications') or ''
                                 existing_spec = existing_item.get('specifications') or '' if existing_item else ''
-                                
-                                # Ensure both are strings before length comparison
+
                                 item_spec_len = len(str(item_spec)) if item_spec else 0
                                 existing_spec_len = len(str(existing_spec)) if existing_spec else 0
-                                
+
                                 if not existing_item or item_spec_len > existing_spec_len:
-                                    merged_items[item_num] = item
-        
+                                    merged_lotes[lote_num]['items'][item_num] = item
+
         # Update merged data
         merged['technical_specifications'] = merged_specifications
-        if merged_items:
-            merged['lotes'] = [{
-                'lote_number': '1',
-                'description': merged.get('object_description', ''),
-                'items': list(merged_items.values())
-            }]
-        
+
+        # Convert items dicts back to lists and sort
+        result_lotes = []
+        for lote_num in sorted(merged_lotes.keys(), key=lambda x: int(x) if x.isdigit() else 999):
+            lote = merged_lotes[lote_num]
+            items_list = list(lote['items'].values())
+            items_list.sort(key=lambda x: int(x.get('item_number', 0)) if str(x.get('item_number', '')).isdigit() else 999)
+            lote['items'] = items_list
+            result_lotes.append(lote)
+
+        merged['lotes'] = result_lotes
+
         return merged
     
     def _generate_structured_markdown(self, merged_data: Dict, analyses: List[Dict]) -> str:

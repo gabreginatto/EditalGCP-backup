@@ -10,7 +10,9 @@ Tests the webhook endpoint and request handling flow including:
 """
 
 import json
+import importlib
 import os
+import sys
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -358,12 +360,22 @@ class TestWebhookErrorHandling:
         """Missing FLASK_APP_SECURITY_TOKEN env var should return 500."""
         monkeypatch.delenv("FLASK_APP_SECURITY_TOKEN", raising=False)
 
-        try:
-            # Need to reimport app after changing env
-            from app.main import app
-            app.config['TESTING'] = True
+        # Save original module state
+        original_module = sys.modules.get('app.main')
 
-            with app.test_client() as client:
+        try:
+            # Remove cached module to force reload with new env
+            if 'app.main' in sys.modules:
+                del sys.modules['app.main']
+
+            # Now import fresh - this will read the (missing) env var
+            import app.main
+            importlib.reload(app.main)
+
+            app_instance = app.main.app
+            app_instance.config['TESTING'] = True
+
+            with app_instance.test_client() as client:
                 response = client.post(
                     '/webhook/trigger-handler',
                     headers={"X-Auth-Token": "any_token"},
@@ -372,6 +384,12 @@ class TestWebhookErrorHandling:
                 assert response.status_code == 500
         except ImportError as e:
             pytest.skip(f"Flask app dependencies not available: {e}")
+        finally:
+            # Restore original module state to avoid affecting other tests
+            if 'app.main' in sys.modules:
+                del sys.modules['app.main']
+            if original_module is not None:
+                sys.modules['app.main'] = original_module
 
 
 class TestWebhookResponseFormat:

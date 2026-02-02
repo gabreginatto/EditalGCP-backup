@@ -49,8 +49,8 @@ def handler_output_dir():
 
 @pytest.fixture
 def default_keywords():
-    """Default keywords for testing."""
-    return ["edital", "licitacao"]
+    """Default keywords for testing - using POLIMEROS keywords."""
+    return ["polímero", "PAM", "acrilamida"]
 
 
 # =============================================================================
